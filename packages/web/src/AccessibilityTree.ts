@@ -41,6 +41,19 @@ type PresentedAccessibilityNode = WebHostAccessibilityNode & {
   wireId: string;
 };
 
+/**
+ * An element created for a node that takes actions, as its listeners see it.
+ * The element outlives the frame that created it, so its listeners hold the
+ * node's key and read the node's current model on every event.
+ */
+interface ActionableControl {
+  /** The presentation key of the node the element was created for. */
+  id: string;
+  element: HTMLElement;
+  /** The tag the element was created with. */
+  tag: string;
+}
+
 export class AccessibilityTreeMounter {
   readonly element: HTMLElement;
   readonly announcerElement: HTMLElement;
@@ -689,348 +702,514 @@ export class AccessibilityTreeMounter {
     return group;
   }
 
+  /**
+   * Creates the element for `node`. An element whose node takes actions also
+   * gets its listeners here, once: the element is reused while the node keeps
+   * its tag, action target and selection presentation.
+   */
   private createElement(
     node: WebHostAccessibilityNode,
     tag: string,
   ): HTMLElement {
     const element = document.createElement(tag);
     if (!node.actionTarget || !this.sendAction) return element;
-    const current = () =>
-      this.nodesById.get(node.id) === element
-        ? this.modelsById.get(node.id)
-        : undefined;
-    const send = (request: WebHostAccessibilityAction) => {
-      const model = current();
-      const semanticFocus =
-        request.action === "accessibilityFocus" ||
-        request.action === "accessibilityBlur";
-      if (
-        this.presenting ||
-        !model?.actionTarget ||
-        (model.isEnabled === false && !semanticFocus) ||
-        (model.properties?.readOnly === true &&
-          request.action !== "focus" &&
-          request.action !== "selectText" &&
-          !semanticFocus) ||
-        !model.actions?.includes(request.action)
-      )
-        return;
-      const requestID = this.requests.issue(model.actionTarget);
-      if (request.action === "selectText") {
-        // A browser caret move owns a range within this text, never its value.
-        this.pendingTextRanges.set(element, requestID);
-      } else if (
-        request.action === "setValue" ||
-        request.action === "editText"
-      ) {
-        this.pendingTextRanges.delete(element);
-        this.pendingValues.set(node.id, requestID);
-      }
-      if (
-        request.action === "focus" ||
-        (request.action === "activate" && this.pendingFocus?.id === node.id)
-      ) {
-        // Activation can redirect runtime focus before the producer paints the
-        // preceding focus reply. The new intent owns reconciliation on this
-        // element; a reply for a different request or target still cannot do it.
-        if (this.pendingFocus)
-          this.requests.cancel(this.pendingFocus.requestID);
-        this.pendingFocus = { id: node.id, requestID };
-      }
-      this.sendAction?.(model.actionTarget, request, String(requestID));
-    };
-    element.addEventListener(node.selection ? "focusin" : "focus", () => {
-      send({ action: "focus" });
-      send({ action: "accessibilityFocus" });
-    });
-    element.addEventListener(node.selection ? "focusout" : "blur", (event) => {
-      if (
-        node.selection &&
-        element.contains((event as FocusEvent).relatedTarget as Node)
-      )
-        return;
-      send({ action: "accessibilityBlur" });
-    });
-    if (node.selection) {
-      // A native option press must not also enter the surface pointer route,
-      // which would steal focus and prevent the input's default activation.
-      for (const type of ["pointerdown", "pointerup", "pointermove"])
-        element.addEventListener(type, (event) => event.stopPropagation());
-      element.addEventListener("change", (event) => {
-        event.stopPropagation();
-        const input = event.target as HTMLInputElement | HTMLSelectElement;
-        const model = current();
-        const option = model?.selection?.options.find(
-          (option) => option.id === input.value,
-        );
-        if (
-          !option?.isEnabled ||
-          (input instanceof HTMLInputElement && !input.checked)
-        )
-          return;
-        send({ action: "setValue", value: { type: "text", value: option.id } });
-      });
-      // Native selection owns arrows, type-ahead, activation and popup dismissal.
-      // Let Tab reach the scene's synchronous traversal without forwarding a
-      // second copy of a selection key to Swift.
-      element.addEventListener("keydown", (event) => {
-        if (event.key !== "Tab") event.stopPropagation();
-      });
-      element.addEventListener("click", (event) => event.stopPropagation());
+    const control: ActionableControl = { id: node.id, element, tag };
+    const presentsSelection = !!node.selection;
+    this.listenForFocus(control, presentsSelection);
+    if (presentsSelection) {
+      this.listenForNativeSelection(control);
       return element;
     }
+    this.listenForActivation(control);
+    element.addEventListener("keydown", (event) =>
+      this.handleKeyDown(control, event),
+    );
+    if (tag !== "div") this.listenForNativeEditing(control);
+    return element;
+  }
+
+  /**
+   * The current model of the node a control presents, or nothing once another
+   * element presents that node or the node has left the tree.
+   */
+  private currentModel(
+    control: ActionableControl,
+  ): PresentedAccessibilityNode | undefined {
+    return this.nodesById.get(control.id) === control.element
+      ? this.modelsById.get(control.id)
+      : undefined;
+  }
+
+  /**
+   * Sends `request` for a control's node, unless a frame is being presented
+   * or the node in its current state does not take the action.
+   */
+  private sendControlAction(
+    control: ActionableControl,
+    request: WebHostAccessibilityAction,
+  ): void {
+    const model = this.currentModel(control);
+    if (
+      this.presenting ||
+      !model?.actionTarget ||
+      !acceptsAction(model, request.action)
+    )
+      return;
+    const requestID = this.requests.issue(model.actionTarget);
+    this.trackReply(control, request.action, requestID);
+    this.sendAction?.(model.actionTarget, request, String(requestID));
+  }
+
+  /**
+   * Records what the reply to a request will settle. A value request
+   * supersedes a pending text range. A focus request supersedes the pending
+   * focus request, and so does an activation while a focus is pending on this
+   * control.
+   */
+  private trackReply(
+    control: ActionableControl,
+    action: WebHostAccessibilityAction["action"],
+    requestID: bigint,
+  ): void {
+    if (action === "selectText") {
+      // A browser caret move owns a range within this text, never its value.
+      this.pendingTextRanges.set(control.element, requestID);
+    } else if (action === "setValue" || action === "editText") {
+      this.pendingTextRanges.delete(control.element);
+      this.pendingValues.set(control.id, requestID);
+    }
+    if (
+      action === "focus" ||
+      (action === "activate" && this.pendingFocus?.id === control.id)
+    ) {
+      // Activation can redirect runtime focus before the producer paints the
+      // preceding focus reply. The new intent owns reconciliation on this
+      // element; a reply for a different request or target still cannot do it.
+      if (this.pendingFocus) this.requests.cancel(this.pendingFocus.requestID);
+      this.pendingFocus = { id: control.id, requestID };
+    }
+  }
+
+  /**
+   * Reports focus entering and leaving a control. A selection control holds
+   * its options as native children, so it listens for the bubbling events and
+   * does not report a blur when focus moves between those children.
+   */
+  private listenForFocus(
+    control: ActionableControl,
+    presentsSelection: boolean,
+  ): void {
+    const { element } = control;
+    element.addEventListener(presentsSelection ? "focusin" : "focus", () => {
+      this.sendControlAction(control, { action: "focus" });
+      this.sendControlAction(control, { action: "accessibilityFocus" });
+    });
+    element.addEventListener(
+      presentsSelection ? "focusout" : "blur",
+      (event) => {
+        if (
+          presentsSelection &&
+          element.contains((event as FocusEvent).relatedTarget as Node)
+        )
+          return;
+        this.sendControlAction(control, { action: "accessibilityBlur" });
+      },
+    );
+  }
+
+  /**
+   * A selection control leaves its keys, presses and popup to the browser and
+   * reports only the option the user chose.
+   */
+  private listenForNativeSelection(control: ActionableControl): void {
+    const { element } = control;
+    // A native option press must not also enter the surface pointer route,
+    // which would steal focus and prevent the input's default activation.
+    keepPointerEventsLocal(element);
+    element.addEventListener("change", (event) => {
+      event.stopPropagation();
+      const input = event.target as HTMLInputElement | HTMLSelectElement;
+      const option = this.currentModel(control)?.selection?.options.find(
+        (option) => option.id === input.value,
+      );
+      if (
+        !option?.isEnabled ||
+        (input instanceof HTMLInputElement && !input.checked)
+      )
+        return;
+      this.sendControlAction(control, {
+        action: "setValue",
+        value: { type: "text", value: option.id },
+      });
+    });
+    // Native selection owns arrows, type-ahead, activation and popup dismissal.
+    // Let Tab reach the scene's synchronous traversal without forwarding a
+    // second copy of a selection key to Swift.
+    element.addEventListener("keydown", (event) => {
+      if (event.key !== "Tab") event.stopPropagation();
+    });
+    element.addEventListener("click", (event) => event.stopPropagation());
+  }
+
+  /** A click activates the control's node, unless an anchor spends it on its link. */
+  private listenForActivation(control: ActionableControl): void {
+    const { element, tag } = control;
     element.addEventListener("click", (event) => {
       event.stopPropagation();
-      const model = current();
-      if (tag === "a") {
-        if (
-          model?.opensLink &&
-          model.isEnabled !== false &&
-          model.properties?.readOnly !== true
-        ) {
-          if (this.openLink && model.value?.type === "text") {
-            event.preventDefault();
-            this.openLink(model.value.value);
-            return;
-          }
-          if (element.hasAttribute("href")) return;
-        }
-        event.preventDefault();
-      }
-      send({ action: "activate" });
+      if (tag === "a" && this.followLink(control, event)) return;
+      this.sendControlAction(control, { action: "activate" });
     });
-    if (tag === "a") {
-      for (const type of ["pointerdown", "pointerup", "pointermove"])
-        element.addEventListener(type, (event) => event.stopPropagation());
+    if (tag === "a") keepPointerEventsLocal(element);
+  }
+
+  /**
+   * Lets a click on an anchor open its destination: through the host's link
+   * opener when there is one and the node carries a text destination,
+   * otherwise through the anchor's own `href`. Returns whether the click was
+   * spent on the link. When it was not, native navigation is cancelled and the
+   * click activates the node instead.
+   */
+  private followLink(control: ActionableControl, event: Event): boolean {
+    const model = this.currentModel(control);
+    if (
+      model?.opensLink &&
+      model.isEnabled !== false &&
+      model.properties?.readOnly !== true
+    ) {
+      if (this.openLink && model.value?.type === "text") {
+        event.preventDefault();
+        this.openLink(model.value.value);
+        return true;
+      }
+      if (control.element.hasAttribute("href")) return true;
     }
-    element.addEventListener("keydown", (event) => {
-      const model = current();
-      // Candidate navigation and confirmation belong to the native editor.
-      // Safari may deliver the confirming Enter after compositionend, with
-      // isComposing already false but the IME process-key code still present.
-      if (
-        this.composing.has(element) ||
-        event.isComposing ||
-        (event.key === "Enter" && event.keyCode === 229)
-      ) {
-        event.stopPropagation();
-        return;
-      }
-      if (!model || event.key === "Tab") return;
-      const menu = this.enclosingMenu(model);
-      if (menu && ["Escape", "ArrowLeft"].includes(event.key)) {
-        const triggerID = menu.properties?.labelledBy?.[0];
-        if (
-          triggerID &&
-          this.setMenuExpanded(this.modelsById.get(triggerID), false)
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          this.pendingMenuReturn = triggerID;
-          return;
-        }
-      }
-      if (event.key === "Escape") return;
-      if (
-        model.properties?.popup === "menu" &&
-        ["ArrowDown", "ArrowUp", "ArrowRight"].includes(event.key)
-      ) {
-        const opened = model.properties.expanded === true;
-        if (opened || this.setMenuExpanded(model, true)) {
-          event.preventDefault();
-          event.stopPropagation();
-          const last = event.key === "ArrowUp";
-          const controlled = model.properties.controls
-            ?.map((id) => this.modelsById.get(id))
-            .find((node) => node?.role === "menu");
-          if (opened && controlled) {
-            const items = this.menuItems(controlled);
-            const destination = last ? items.at(-1) : items[0];
-            if (destination) this.focusControl(destination);
-          } else this.pendingMenu = { trigger: model.id, last };
-          return;
-        }
-      }
-      if (menu && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-        event.preventDefault();
-        event.stopPropagation();
-        const peers = this.menuItems(menu);
-        const index = peers.findIndex((node) => node.id === model.id);
-        const next =
-          event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? peers.length - 1
-              : (index + (event.key === "ArrowUp" ? -1 : 1) + peers.length) %
-                peers.length;
-        const destination = peers[next];
-        if (destination) {
-          for (const peer of peers) {
-            const target = this.nodesById.get(peer.id);
-            if (target) target.tabIndex = peer === destination ? 0 : -1;
-          }
-          this.focusControl(destination);
-        }
-        return;
-      }
-      if (tag === "a" && event.key === "Enter") {
-        // Let the native anchor generate one click, without a second key route.
-        event.stopPropagation();
-        if (!element.hasAttribute("href")) {
-          event.preventDefault();
-          element.click();
-        }
-        return;
-      }
-      if (
-        model.role === "tab" &&
-        ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        const peers = [...this.modelsById.values()].filter(
-          (node) =>
-            node.role === "tab" &&
-            node.parentId === model.parentId &&
-            this.isTabStop(node),
-        );
-        const index = peers.findIndex((node) => node.id === model.id);
-        const next =
-          event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? peers.length - 1
-              : (index + (event.key === "ArrowLeft" ? -1 : 1) + peers.length) %
-                peers.length;
-        const destination = peers[next];
-        if (destination) {
-          for (const peer of peers) {
-            const target = this.nodesById.get(peer.id);
-            if (target) target.tabIndex = peer === destination ? 0 : -1;
-          }
-          this.nodesById.get(destination.id)?.focus();
-        }
-        return;
-      }
-      // WebKit treats Backspace in a read-only editor as browser navigation.
-      // Keep review inside the application while allowing selection/copy keys.
-      if (
-        model.properties?.readOnly === true &&
-        (event.key === "Backspace" || event.key === "Delete")
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      // Native editing owns text and clipboard keys. Submit still follows the
-      // existing focused runtime keyboard path for single-line fields.
-      if (tag !== "div" && event.key === "Enter" && model.role !== "textEditor")
-        return;
+    event.preventDefault();
+    return false;
+  }
+
+  /**
+   * Routes a key pressed on a control through the steps below, in order. A
+   * step that spends the key ends the route. Outside a composition, Tab is
+   * left alone so that it reaches the scene's traversal.
+   */
+  private handleKeyDown(
+    control: ActionableControl,
+    event: KeyboardEvent,
+  ): void {
+    const model = this.currentModel(control);
+    if (this.isCompositionKey(control.element, event)) {
       event.stopPropagation();
-      let request: WebHostAccessibilityAction | undefined;
-      if (
-        model.actions?.includes("increment") &&
-        ["ArrowRight", "ArrowUp"].includes(event.key)
-      ) {
-        request = { action: "increment" };
-      } else if (
-        model.actions?.includes("decrement") &&
-        ["ArrowLeft", "ArrowDown"].includes(event.key)
-      ) {
-        request = { action: "decrement" };
-      } else if (
-        (model.role === "slider" || model.role === "stepper") &&
-        (event.key === "Home" || event.key === "End")
-      ) {
-        const value = event.key === "Home" ? model.valueMin : model.valueMax;
-        if (value !== undefined)
-          request = { action: "setValue", value: { type: "number", value } };
-      } else if (
-        tag === "div" &&
-        (event.key === "Enter" || event.key === " ")
-      ) {
-        request = { action: "activate" };
-      }
-      if (request) {
-        event.preventDefault();
-        send(request);
-      }
+      return;
+    }
+    if (!model || event.key === "Tab") return;
+    const menu = this.enclosingMenu(model);
+    if (this.closeMenuOnKey(menu, event)) return;
+    // An Escape that closes no menu stays with the scene's keyboard route.
+    if (event.key === "Escape") return;
+    if (this.openMenuOnKey(model, event)) return;
+    if (this.moveWithinMenuOnKey(menu, model, event)) return;
+    if (this.clickAnchorOnEnter(control, event)) return;
+    if (this.moveBetweenTabsOnKey(model, event)) return;
+    if (this.blockReadOnlyDeletion(model, event)) return;
+    this.handleControlKey(control, model, event);
+  }
+
+  /**
+   * Whether a key belongs to an input method. Candidate navigation and
+   * confirmation belong to the native editor. Safari may deliver the
+   * confirming Enter after compositionend, with isComposing already false but
+   * the IME process-key code still present.
+   */
+  private isCompositionKey(
+    element: HTMLElement,
+    event: KeyboardEvent,
+  ): boolean {
+    return (
+      this.composing.has(element) ||
+      event.isComposing ||
+      (event.key === "Enter" && event.keyCode === 229)
+    );
+  }
+
+  /**
+   * Escape or Left Arrow inside a menu asks the menu's trigger to collapse
+   * it. Focus returns to the trigger once a frame shows the menu collapsed.
+   */
+  private closeMenuOnKey(
+    menu: WebHostAccessibilityNode | undefined,
+    event: KeyboardEvent,
+  ): boolean {
+    if (!menu || !["Escape", "ArrowLeft"].includes(event.key)) return false;
+    const triggerID = menu.properties?.labelledBy?.[0];
+    if (
+      !triggerID ||
+      !this.setMenuExpanded(this.modelsById.get(triggerID), false)
+    )
+      return false;
+    event.preventDefault();
+    event.stopPropagation();
+    this.pendingMenuReturn = triggerID;
+    return true;
+  }
+
+  /**
+   * An arrow key on a menu trigger opens its menu and enters it: Up at the
+   * last item, Down or Right at the first. A menu that is already open takes
+   * focus at once; one that is opening takes it when a frame brings its items.
+   */
+  private openMenuOnKey(
+    model: WebHostAccessibilityNode,
+    event: KeyboardEvent,
+  ): boolean {
+    if (
+      model.properties?.popup !== "menu" ||
+      !["ArrowDown", "ArrowUp", "ArrowRight"].includes(event.key)
+    )
+      return false;
+    const opened = model.properties.expanded === true;
+    if (!opened && !this.setMenuExpanded(model, true)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const last = event.key === "ArrowUp";
+    const controlled = this.controlledMenu(model);
+    if (opened && controlled) {
+      const items = this.menuItems(controlled);
+      const destination = last ? items.at(-1) : items[0];
+      if (destination) this.focusControl(destination);
+    } else this.pendingMenu = { trigger: model.id, last };
+    return true;
+  }
+
+  /** The menu a trigger controls, when the current frame presents it. */
+  private controlledMenu(
+    trigger: WebHostAccessibilityNode,
+  ): WebHostAccessibilityNode | undefined {
+    return trigger.properties?.controls
+      ?.map((id) => this.modelsById.get(id))
+      .find((node) => node?.role === "menu");
+  }
+
+  /** Up, Down, Home and End move focus between the items of the enclosing menu. */
+  private moveWithinMenuOnKey(
+    menu: WebHostAccessibilityNode | undefined,
+    model: WebHostAccessibilityNode,
+    event: KeyboardEvent,
+  ): boolean {
+    if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
+      return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const destination = this.moveRovingTabStop(
+      this.menuItems(menu),
+      model,
+      event.key,
+      "ArrowUp",
+    );
+    if (destination) this.focusControl(destination);
+    return true;
+  }
+
+  /** Enter on an anchor produces one click, without a second key route. */
+  private clickAnchorOnEnter(
+    control: ActionableControl,
+    event: KeyboardEvent,
+  ): boolean {
+    if (control.tag !== "a" || event.key !== "Enter") return false;
+    event.stopPropagation();
+    // An anchor with a destination generates the click natively.
+    if (!control.element.hasAttribute("href")) {
+      event.preventDefault();
+      control.element.click();
+    }
+    return true;
+  }
+
+  /**
+   * Left, Right, Home and End move focus between the tabs of one tab list.
+   * Selecting the focused tab stays an explicit activation.
+   */
+  private moveBetweenTabsOnKey(
+    model: WebHostAccessibilityNode,
+    event: KeyboardEvent,
+  ): boolean {
+    if (
+      model.role !== "tab" ||
+      !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+    )
+      return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const peers = [...this.modelsById.values()].filter(
+      (node) =>
+        node.role === "tab" &&
+        node.parentId === model.parentId &&
+        this.isTabStop(node),
+    );
+    const destination = this.moveRovingTabStop(
+      peers,
+      model,
+      event.key,
+      "ArrowLeft",
+    );
+    if (destination) this.nodesById.get(destination.id)?.focus();
+    return true;
+  }
+
+  /**
+   * Picks the peer a roving key moves to from `model` and makes it the only
+   * tab stop among `peers`. Home and End pick the ends; `backwardKey` picks
+   * the previous peer and any other key the next, wrapping around.
+   */
+  private moveRovingTabStop(
+    peers: WebHostAccessibilityNode[],
+    model: WebHostAccessibilityNode,
+    key: string,
+    backwardKey: string,
+  ): WebHostAccessibilityNode | undefined {
+    const index = peers.findIndex((node) => node.id === model.id);
+    const destination =
+      peers[rovingIndex(peers.length, index, key, backwardKey)];
+    if (!destination) return undefined;
+    for (const peer of peers) {
+      const target = this.nodesById.get(peer.id);
+      if (target) target.tabIndex = peer === destination ? 0 : -1;
+    }
+    return destination;
+  }
+
+  /**
+   * WebKit treats Backspace in a read-only editor as browser navigation.
+   * Keep review inside the application while allowing selection/copy keys.
+   */
+  private blockReadOnlyDeletion(
+    model: WebHostAccessibilityNode,
+    event: KeyboardEvent,
+  ): boolean {
+    if (
+      model.properties?.readOnly !== true ||
+      (event.key !== "Backspace" && event.key !== "Delete")
+    )
+      return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+
+  /**
+   * The last step of the key route. Enter in a native single-line field goes
+   * on to the scene. Every other key stops here, and one that steps, sets or
+   * activates the control sends that action.
+   */
+  private handleControlKey(
+    control: ActionableControl,
+    model: WebHostAccessibilityNode,
+    event: KeyboardEvent,
+  ): void {
+    // Native editing owns text and clipboard keys. Submit still follows the
+    // existing focused runtime keyboard path for single-line fields.
+    if (
+      control.tag !== "div" &&
+      event.key === "Enter" &&
+      model.role !== "textEditor"
+    )
+      return;
+    event.stopPropagation();
+    const request = requestForKey(model, control.tag, event.key);
+    if (request) {
+      event.preventDefault();
+      this.sendControlAction(control, request);
+    }
+  }
+
+  /**
+   * Installed on every element that is not a plain `div`. An input or text
+   * area edits locally and reports each committed value and caret move. While
+   * an input method composes, nothing is reported; the composition commits
+   * once when it ends. An anchor never fires the editing events.
+   */
+  private listenForNativeEditing(control: ActionableControl): void {
+    const { element } = control;
+    const input = element as HTMLInputElement;
+    element.addEventListener("blur", () => {
+      this.composing.delete(element);
+      this.textSelections.delete(element);
+      this.compositionCommits.delete(element);
+      if (this.currentModel(control)?.role === "secureField") input.value = "";
     });
-    if (tag !== "div") {
-      element.addEventListener("blur", () => {
-        this.composing.delete(element);
-        this.textSelections.delete(element);
-        this.compositionCommits.delete(element);
-        if (current()?.role === "secureField")
-          (element as HTMLInputElement).value = "";
-      });
-      element.addEventListener("paste", (event) => event.stopPropagation());
-      const commit = () => {
-        const model = current();
-        if (!model) return;
-        const value = (element as HTMLInputElement).value;
-        if (model.role === "slider" || model.role === "stepper") {
-          const number = Number(value);
-          if (value !== "" && Number.isFinite(number))
-            send({
-              action: "setValue",
-              value: { type: "number", value: number },
-            });
-        } else if (model.actions?.includes("editText")) {
-          const selection = nativeTextSelection(element as HTMLInputElement);
-          this.textSelections.set(element, selection);
-          send({ action: "editText", ...selection });
-        } else {
-          send({ action: "setValue", value: { type: "text", value } });
-        }
-      };
-      element.addEventListener("selectionchange", () => {
-        const model = current();
-        if (
-          this.presenting ||
-          this.composing.has(element) ||
-          document.activeElement !== element ||
-          !model?.actions?.includes("selectText")
-        )
-          return;
-        const selection = nativeTextSelection(element as HTMLInputElement);
-        const previous = this.textSelections.get(element);
-        if (
-          previous?.text === selection.text &&
-          previous.anchor === selection.anchor &&
-          previous.head === selection.head
-        )
-          return;
-        this.textSelections.set(element, selection);
-        send({ action: "selectText", ...selection });
-      });
-      element.addEventListener("compositionstart", () => {
-        this.composing.add(element);
-        this.compositionCommits.delete(element);
-      });
-      element.addEventListener("compositionend", () => {
-        if (!this.composing.delete(element)) return;
-        if (!current()) return;
-        commit();
-        this.compositionCommits.set(
-          element,
-          (element as HTMLInputElement).value,
-        );
-      });
-      element.addEventListener("input", (event) => {
-        if (this.composing.has(element) || (event as InputEvent).isComposing)
-          return;
-        const previous = this.compositionCommits.get(element);
-        this.compositionCommits.delete(element);
-        if (
-          previous !== undefined &&
-          previous === (element as HTMLInputElement).value
-        )
-          return;
-        commit();
+    element.addEventListener("paste", (event) => event.stopPropagation());
+    element.addEventListener("selectionchange", () =>
+      this.reportNativeSelection(control),
+    );
+    element.addEventListener("compositionstart", () => {
+      this.composing.add(element);
+      this.compositionCommits.delete(element);
+    });
+    element.addEventListener("compositionend", () => {
+      if (!this.composing.delete(element)) return;
+      if (!this.currentModel(control)) return;
+      this.commitNativeValue(control);
+      this.compositionCommits.set(element, input.value);
+    });
+    element.addEventListener("input", (event) => {
+      if (this.composing.has(element) || (event as InputEvent).isComposing)
+        return;
+      // The input event that follows a composition repeats its commit.
+      const previous = this.compositionCommits.get(element);
+      this.compositionCommits.delete(element);
+      if (previous !== undefined && previous === input.value) return;
+      this.commitNativeValue(control);
+    });
+  }
+
+  /**
+   * Sends a native editor's value: a number for a slider or stepper, an edit
+   * with its caret for a node that takes text edits, otherwise the whole text.
+   */
+  private commitNativeValue(control: ActionableControl): void {
+    const model = this.currentModel(control);
+    if (!model) return;
+    const input = control.element as HTMLInputElement;
+    const value = input.value;
+    if (model.role === "slider" || model.role === "stepper") {
+      const number = Number(value);
+      if (value !== "" && Number.isFinite(number))
+        this.sendControlAction(control, {
+          action: "setValue",
+          value: { type: "number", value: number },
+        });
+    } else if (model.actions?.includes("editText")) {
+      const selection = nativeTextSelection(input);
+      this.textSelections.set(control.element, selection);
+      this.sendControlAction(control, { action: "editText", ...selection });
+    } else {
+      this.sendControlAction(control, {
+        action: "setValue",
+        value: { type: "text", value },
       });
     }
-    return element;
+  }
+
+  /** Sends a caret or selection move the user made in a focused native editor. */
+  private reportNativeSelection(control: ActionableControl): void {
+    const { element } = control;
+    const model = this.currentModel(control);
+    if (
+      this.presenting ||
+      this.composing.has(element) ||
+      document.activeElement !== element ||
+      !model?.actions?.includes("selectText")
+    )
+      return;
+    const selection = nativeTextSelection(element as HTMLInputElement);
+    const previous = this.textSelections.get(element);
+    if (
+      previous?.text === selection.text &&
+      previous.anchor === selection.anchor &&
+      previous.head === selection.head
+    )
+      return;
+    this.textSelections.set(element, selection);
+    this.sendControlAction(control, { action: "selectText", ...selection });
   }
 
   private applyNodeAttributes(
@@ -1491,6 +1670,107 @@ export class AccessibilityTreeMounter {
     content.setAttribute("aria-label", message);
     this.announcerElement.replaceChildren(content);
   }
+}
+
+/**
+ * Whether a node in its current state takes `action` from its element.
+ * Assistive focus may rest on a disabled or read-only node, and a read-only
+ * node still takes keyboard focus and text selection.
+ */
+function acceptsAction(
+  node: WebHostAccessibilityNode,
+  action: WebHostAccessibilityAction["action"],
+): boolean {
+  const semanticFocus =
+    action === "accessibilityFocus" || action === "accessibilityBlur";
+  if (node.isEnabled === false && !semanticFocus) return false;
+  if (
+    node.properties?.readOnly === true &&
+    action !== "focus" &&
+    action !== "selectText" &&
+    !semanticFocus
+  )
+    return false;
+  return !!node.actions?.includes(action);
+}
+
+/**
+ * The action a key asks of a control: a step, an end of its range, or its
+ * activation. The three kinds answer to different keys, so at most one applies.
+ */
+function requestForKey(
+  node: WebHostAccessibilityNode,
+  tag: string,
+  key: string,
+): WebHostAccessibilityAction | undefined {
+  return (
+    stepRequest(node, key) ??
+    rangeEndRequest(node, key) ??
+    activationRequest(tag, key)
+  );
+}
+
+/** Right and Up increment a node that takes increments; Left and Down decrement. */
+function stepRequest(
+  node: WebHostAccessibilityNode,
+  key: string,
+): WebHostAccessibilityAction | undefined {
+  if (
+    node.actions?.includes("increment") &&
+    ["ArrowRight", "ArrowUp"].includes(key)
+  )
+    return { action: "increment" };
+  if (
+    node.actions?.includes("decrement") &&
+    ["ArrowLeft", "ArrowDown"].includes(key)
+  )
+    return { action: "decrement" };
+  return undefined;
+}
+
+/** Home and End set a slider or stepper to the end of its range, when it has one. */
+function rangeEndRequest(
+  node: WebHostAccessibilityNode,
+  key: string,
+): WebHostAccessibilityAction | undefined {
+  if (node.role !== "slider" && node.role !== "stepper") return undefined;
+  if (key !== "Home" && key !== "End") return undefined;
+  const value = key === "Home" ? node.valueMin : node.valueMax;
+  return value === undefined
+    ? undefined
+    : { action: "setValue", value: { type: "number", value } };
+}
+
+/** Enter and Space activate a control that has no native element. */
+function activationRequest(
+  tag: string,
+  key: string,
+): WebHostAccessibilityAction | undefined {
+  return tag === "div" && (key === "Enter" || key === " ")
+    ? { action: "activate" }
+    : undefined;
+}
+
+/**
+ * The index a roving key moves to among `count` peers from `index`. Home and
+ * End pick the ends; `backwardKey` steps back and any other key forward,
+ * wrapping around.
+ */
+function rovingIndex(
+  count: number,
+  index: number,
+  key: string,
+  backwardKey: string,
+): number {
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return (index + (key === backwardKey ? -1 : 1) + count) % count;
+}
+
+/** Keeps pointer events on a native control out of the surface's pointer route. */
+function keepPointerEventsLocal(element: HTMLElement): void {
+  for (const type of ["pointerdown", "pointerup", "pointermove"])
+    element.addEventListener(type, (event) => event.stopPropagation());
 }
 
 function supportsValueText(role: string): boolean {
