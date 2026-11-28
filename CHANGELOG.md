@@ -11,6 +11,13 @@ Additional release notes are available on
 
 ## [Unreleased]
 
+## [0.22.2] - 2026-11-28
+
+The browser runtime's accessibility mount is restructured without a behavior
+change: the listeners of an actionable element are now separate, named steps.
+The compiled browser fixture builds against SwiftTUI 0.25.1 instead of 0.20.1.
+The public APIs and supported protocol contracts are unchanged from 0.22.1.
+
 ## [0.22.1] - 2026-11-23
 
 The build CLI selects the Swift 6.4.3 WASI SDK by default. The browser
