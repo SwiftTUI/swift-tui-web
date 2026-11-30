@@ -28,6 +28,7 @@ import {
   linkTargetAt,
   type PointerGeometryMetrics,
   rawCellLocationForEvent,
+  touchPanDirections,
   wheelTargetCanScroll,
 } from "./PointerGeometry.ts";
 import { boundedCanvasSize } from "./RasterAllocationBudget.ts";
@@ -306,6 +307,12 @@ export class WebHostSceneRuntime {
   private geometryRefreshHandle?: number;
   private geometryDiagnostic?: string;
   private geometryMeasurable = false;
+  private touchPan?: {
+    clientX: number;
+    clientY: number;
+    directions: NonNullable<ReturnType<typeof touchPanDirections>>;
+    claimed?: boolean;
+  };
   private capturedPointerId?: number;
   private canceledPointerId?: number;
   private capturedPointerLocation?: { x: number; y: number };
@@ -342,6 +349,7 @@ export class WebHostSceneRuntime {
   private detachMetricObservers?: () => void;
   private nativePointerGesture = false;
   private detachInputHandlers?: () => void;
+  private syncTouchMoveListener?: (frame?: WebHostSurfaceFrame) => void;
   private currentFrame?: WebHostSurfaceFrame;
   private columns = 80;
   private rows = 24;
@@ -1105,11 +1113,22 @@ export class WebHostSceneRuntime {
       if (event.pointerType === "touch" || event.pointerType === "mouse") {
         this.sendPointerCapabilitiesIfChanged(event.pointerType === "touch");
       }
-      if (this.allowsNativeTextSelection(event) || this.isNativeLink(event)) {
+      if (event.pointerType === "touch" && event.isPrimary === false) {
+        this.cancelGeometryPointer();
+        return;
+      }
+      const location = this.cellLocation(event);
+      const directions =
+        event.pointerType === "touch" && location
+          ? touchPanDirections(this.currentFrame, location)
+          : undefined;
+      if (
+        (!directions && this.allowsNativeTextSelection(event)) ||
+        this.isNativeLink(event)
+      ) {
         this.nativePointerGesture = true;
         // Preserve the browser's native selection gesture. A collapsed click
         // in an editable field still needs the app's normal focus/caret route.
-        const location = this.cellLocation(event);
         this.textInputPress =
           location && this.domPainter?.isTextInput(location.x, location.y)
             ? {
@@ -1125,10 +1144,10 @@ export class WebHostSceneRuntime {
         this.domFocus?.refresh();
         return;
       }
-      const location = this.cellLocation(event);
-      if (!location) {
-        return;
-      }
+      if (!location) return;
+      this.touchPan = directions
+        ? { clientX: event.clientX, clientY: event.clientY, directions }
+        : undefined;
 
       this.nativePointerGesture = false;
       this.textInputPress = undefined;
@@ -1158,7 +1177,32 @@ export class WebHostSceneRuntime {
       event.preventDefault();
     };
 
+    // Native scrolling is decided on the first touchmove. Pointer capture
+    // keeps the Swift drag stream together but cannot veto a browser pan.
+    const handleTouchMove = (event: TouchEvent) => {
+      const pan = this.touchPan;
+      if (!pan || event.touches.length !== 1 || !event.cancelable) return;
+      const touch = event.touches[0];
+      if (!touch) return;
+      if (pan.claimed === undefined) {
+        const dx = touch.clientX - pan.clientX;
+        const dy = touch.clientY - pan.clientY;
+        if (dx === 0 && dy === 0) return;
+        pan.claimed =
+          Math.abs(dx) > Math.abs(dy)
+            ? dx < 0
+              ? pan.directions.left
+              : pan.directions.right
+            : dy < 0
+              ? pan.directions.up
+              : pan.directions.down;
+      }
+      if (pan.claimed) event.preventDefault();
+    };
+
     const handlePointerUp = (event: PointerEvent) => {
+      if (event.pointerType === "touch" && event.isPrimary === false) return;
+      this.touchPan = undefined;
       if (event.pointerId === this.canceledPointerId) {
         this.canceledPointerId = undefined;
         return;
@@ -1242,6 +1286,7 @@ export class WebHostSceneRuntime {
     };
 
     const handlePointerMove = (event: PointerEvent) => {
+      if (event.pointerType === "touch" && event.isPrimary === false) return;
       if (event.pointerId === this.canceledPointerId) {
         if (event.buttons) return;
         // A release in another window never reaches our pointerup handler.
@@ -1368,6 +1413,24 @@ export class WebHostSceneRuntime {
     this.terminalMount.addEventListener("pointerdown", handlePointerDown);
     this.terminalMount.addEventListener("pointerup", handlePointerUp);
     this.terminalMount.addEventListener("pointermove", handlePointerMove);
+    // A passive scene stays on the browser's fast scrolling path. Install the
+    // blocking listener before contact when the presented frame can use a pan.
+    let listeningForPans = false;
+    this.syncTouchMoveListener = (frame) => {
+      const needed =
+        !!this.touchPan ||
+        !!frame?.dragRegions?.length ||
+        !!frame?.scrollRegions?.some(
+          ({ rect, content }) => content[0] > rect[2] || content[1] > rect[3],
+        );
+      if (needed === listeningForPans) return;
+      listeningForPans = needed;
+      if (needed)
+        this.terminalMount.addEventListener("touchmove", handleTouchMove, {
+          passive: false,
+        });
+      else this.terminalMount.removeEventListener("touchmove", handleTouchMove);
+    };
     this.terminalMount.addEventListener("wheel", handleWheel, {
       passive: false,
     });
@@ -1387,6 +1450,8 @@ export class WebHostSceneRuntime {
       this.terminalMount.removeEventListener("pointerdown", handlePointerDown);
       this.terminalMount.removeEventListener("pointerup", handlePointerUp);
       this.terminalMount.removeEventListener("pointermove", handlePointerMove);
+      this.syncTouchMoveListener = undefined;
+      this.terminalMount.removeEventListener("touchmove", handleTouchMove);
       this.terminalMount.removeEventListener("wheel", handleWheel);
     };
   }
@@ -1512,6 +1577,7 @@ export class WebHostSceneRuntime {
   }
 
   private cancelGeometryPointer(): void {
+    this.touchPan = undefined;
     this.textInputPress = undefined;
     const id = this.capturedPointerId;
     const location = this.capturedPointerLocation;
@@ -1698,6 +1764,7 @@ export class WebHostSceneRuntime {
       this.refreshGeometry();
     // Reported before the ARIA sidecar sync so the timestamp brackets the
     // visual paint alone; the sidecar is not part of the presented surface.
+    this.syncTouchMoveListener?.(request.frame);
     this.onSurfacePainted?.({
       frame: request.frame,
       paintedAt: performance.now(),

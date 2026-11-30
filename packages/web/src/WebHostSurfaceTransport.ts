@@ -21,6 +21,7 @@ import { isGeometryRevision } from "./HostGeometryProtocol.ts";
 import {
   fitsSurfaceBudget,
   fitsUTF8,
+  HOST_WIRE_MAX_METADATA_ENTRIES,
   HOST_WIRE_MAX_RECORD_BYTES,
 } from "./HostWireBudget.ts";
 import {
@@ -416,6 +417,8 @@ export interface WebHostSurfaceFrame {
   accessibilityFocusRequest?: WebHostAccessibilityFocusPresentation;
   accessibilityAnnouncements?: WebHostAccessibilityAnnouncement[];
   scrollRegions?: WebHostScrollRegion[];
+  /** Visible cells whose hit target captures a drag independently of scrolling. */
+  dragRegions?: WebHostSurfaceRect[];
   paragraphs?: WebHostParagraph[];
   links?: WebHostSurfaceLinkRow[];
   linkTargets?: string[];
@@ -459,6 +462,8 @@ export interface WebHostSurfaceDeltaFrame {
   accessibilityFocusRequest?: WebHostAccessibilityFocusPresentation;
   accessibilityAnnouncements?: WebHostAccessibilityAnnouncement[];
   scrollRegions?: WebHostScrollRegion[];
+  /** Visible cells whose hit target captures a drag independently of scrolling. */
+  dragRegions?: WebHostSurfaceRect[];
   paragraphs?: WebHostParagraph[];
   links?: WebHostSurfaceLinkRow[];
   linkTargets?: string[];
@@ -1002,6 +1007,7 @@ export class WebHostOutputDecoder {
       accessibilityFocusRequest: frame.accessibilityFocusRequest,
       accessibilityAnnouncements: frame.accessibilityAnnouncements,
       scrollRegions: frame.scrollRegions,
+      dragRegions: frame.dragRegions,
       paragraphs: frame.paragraphs,
       links: frame.links,
       linkTargets: frame.linkTargets,
@@ -1369,6 +1375,20 @@ function hasValidAdditiveFrameFields(
     (frame.viewportRevision === undefined ||
       (isGeometryRevision(frame.viewportRevision) &&
         frame.geometryRevision !== undefined)) &&
+    (frame.dragRegions === undefined ||
+      (Array.isArray(frame.dragRegions) &&
+        frame.dragRegions.length <= HOST_WIRE_MAX_METADATA_ENTRIES &&
+        frame.dragRegions.every(
+          (rect) =>
+            isWebHostSurfaceRect(rect) &&
+            rect.every(Number.isSafeInteger) &&
+            rect[0] >= 0 &&
+            rect[1] >= 0 &&
+            rect[2] > 0 &&
+            rect[3] > 0 &&
+            rect[0] + rect[2] <= (frame.width ?? 0) &&
+            rect[1] + rect[3] <= (frame.height ?? 0),
+        ))) &&
     (frame.links === undefined || isWebHostSurfaceLinks(frame.links)) &&
     (frame.linkTargets === undefined ||
       isWebHostSurfaceLinkTargets(frame.linkTargets)) &&

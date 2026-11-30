@@ -325,6 +325,23 @@ test("decoder materializes delta surface frames from a full baseline", () => {
   });
 });
 
+test("each delta replaces the presented drag targets, including when omitted", () => {
+  const decoder = new WebHostOutputDecoder();
+  const feed = (record: object) =>
+    surfaceFrame(
+      decoder.feed(
+        encoder.encode(`\u001esurface:${JSON.stringify(record)}\n`),
+      )[0],
+    );
+  const base = { width: 2, height: 1, styles: [null] };
+  feed({ ...base, version: 2, rows: [], dragRegions: [[0, 0, 1, 1]] });
+  const delta = { ...base, version: 3, encoding: "delta", deltaRows: [] };
+  expect(feed({ ...delta, dragRegions: [[1, 0, 1, 1]] }).dragRegions).toEqual([
+    [1, 0, 1, 1],
+  ]);
+  expect(feed(delta).dragRegions).toBeUndefined();
+});
+
 test("delta frames update image opacity without repeating payload bytes", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
@@ -1279,6 +1296,7 @@ test("decoder parses the shared canonical totality fixture from swift-tui's enco
   expect(frame.preferredGridHeight).toBe(8);
   expect(frame.accessibilityTree?.[0]?.hidden).toBe(true);
   expect(frame.scrollRegions).toHaveLength(1);
+  expect(frame.dragRegions).toEqual([[0, 0, 2, 1]]);
   expect(frame.images?.[0]?.format).toBe("png");
   expect(frame.damage?.requiresFullTextRepaint).toBe(false);
 });

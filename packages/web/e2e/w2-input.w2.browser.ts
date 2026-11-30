@@ -837,11 +837,12 @@ for (const renderer of ["canvas", "dom"] as const) {
 // acknowledges geometry revisions, the counter harness's host page, and real
 // Chromium wheel input whose default action chains to the outer document.
 
-type ChainPhase = "pending" | "headroom" | "edge" | "none";
+type ChainPhase = "pending" | "headroom" | "edge" | "none" | "drag" | "fits";
 
 async function embeddedChainScene(
   page: Page,
   phase: ChainPhase,
+  renderer: "canvas" | "dom" = "canvas",
 ): Promise<{ child: Frame; x: number; y: number }> {
   await page.goto("/scroll-chain-host");
   const handle = await page.locator("iframe").elementHandle();
@@ -852,71 +853,94 @@ async function embeddedChainScene(
   );
   await child.addScriptTag({ url: "/w2-adversarial.js", type: "module" });
   await child.waitForFunction(() => !!window.__w2);
-  const point = await child.evaluate(async (phase) => {
-    const id = await window.__w2.create({
-      renderer: "canvas",
-      wheelMode: "chain",
-      mountWidth: 640,
-      mountHeight: 360,
-    });
-    const state = window as unknown as { __w2id: number; __wheels: boolean[] };
-    state.__w2id = id;
-    state.__wheels = [];
-    // Bubble listener: runs after the runtime's own terminal handler, so it
-    // records whether the runtime claimed the wheel.
-    window.addEventListener(
-      "wheel",
-      (event) => state.__wheels.push(event.defaultPrevented),
-      { passive: true },
-    );
-    const terminal = document.querySelector<HTMLElement>(
-      ".webhost-scene__terminal",
-    );
-    if (!terminal) throw new Error("no W2 terminal");
-    const region = (columns: number, rows: number) =>
-      phase === "none"
-        ? {}
-        : {
-            scrollRegions: [
-              {
-                id: "browser-scroll-chain-fixture",
-                rect: [0, 0, columns, rows] as [number, number, number, number],
-                offset: [0, phase === "edge" ? 20 : 0] as [number, number],
-                content: [columns, rows + 20] as [number, number],
-              },
-            ],
-          };
-    // Revision-zero acknowledgement at the producer's launch grid, carrying
-    // the region exactly as the counter spec's JSON.parse patch does.
-    window.__w2.present(id, {
-      geometryRevision: 0,
-      width: 40,
-      height: 12,
-      rows: window.__w2.helpers.fullRows(40, 12, "W"),
-      ...region(40, 12),
-    });
-    if (!terminal.hasAttribute("data-geometry-pending"))
-      throw new Error("the acknowledgement did not start a geometry request");
-    if (phase !== "pending") {
-      const request = window.__w2
-        .inputs(id)
-        .filter((record) => record.startsWith("\u001egeometry:"))
-        .at(-1);
-      if (!request) throw new Error("no geometry request was sent");
-      const [, revision = 0, columns = 1, rows = 1] = request
-        .split(":")
-        .map(Number);
-      window.__w2.present(id, {
-        geometryRevision: revision,
-        width: columns,
-        height: rows,
-        rows: window.__w2.helpers.fullRows(columns, rows, "W"),
-        ...region(columns, rows),
+  const point = await child.evaluate(
+    async ({ phase, renderer }) => {
+      const id = await window.__w2.create({
+        renderer,
+        wheelMode: "chain",
+        mountWidth: 640,
+        mountHeight: 360,
       });
-    }
-    const rect = terminal.getBoundingClientRect();
-    return { x: rect.left + 10, y: rect.top + 10 };
-  }, phase);
+      const state = window as unknown as {
+        __w2id: number;
+        __wheels: boolean[];
+      };
+      state.__w2id = id;
+      state.__wheels = [];
+      // Bubble listener: runs after the runtime's own terminal handler, so it
+      // records whether the runtime claimed the wheel.
+      window.addEventListener(
+        "wheel",
+        (event) => state.__wheels.push(event.defaultPrevented),
+        { passive: true },
+      );
+      const terminal = document.querySelector<HTMLElement>(
+        ".webhost-scene__terminal",
+      );
+      if (!terminal) throw new Error("no W2 terminal");
+      const region = (columns: number, rows: number) =>
+        phase === "drag"
+          ? {
+              dragRegions: [[0, 0, 3, rows]] as [
+                number,
+                number,
+                number,
+                number,
+              ][],
+            }
+          : phase === "none"
+            ? {}
+            : {
+                scrollRegions: [
+                  {
+                    id: "browser-scroll-chain-fixture",
+                    rect: [0, 0, columns, rows] as [
+                      number,
+                      number,
+                      number,
+                      number,
+                    ],
+                    offset: [0, phase === "edge" ? 20 : 0] as [number, number],
+                    content: [columns, phase === "fits" ? rows : rows + 20] as [
+                      number,
+                      number,
+                    ],
+                  },
+                ],
+              };
+      // Revision-zero acknowledgement at the producer's launch grid, carrying
+      // the region exactly as the counter spec's JSON.parse patch does.
+      window.__w2.present(id, {
+        geometryRevision: 0,
+        width: 40,
+        height: 12,
+        rows: window.__w2.helpers.fullRows(40, 12, "W"),
+        ...region(40, 12),
+      });
+      if (!terminal.hasAttribute("data-geometry-pending"))
+        throw new Error("the acknowledgement did not start a geometry request");
+      if (phase !== "pending") {
+        const request = window.__w2
+          .inputs(id)
+          .filter((record) => record.startsWith("\u001egeometry:"))
+          .at(-1);
+        if (!request) throw new Error("no geometry request was sent");
+        const [, revision = 0, columns = 1, rows = 1] = request
+          .split(":")
+          .map(Number);
+        window.__w2.present(id, {
+          geometryRevision: revision,
+          width: columns,
+          height: rows,
+          rows: window.__w2.helpers.fullRows(columns, rows, "W"),
+          ...region(columns, rows),
+        });
+      }
+      const rect = terminal.getBoundingClientRect();
+      return { x: rect.left + 10, y: rect.top + 10 };
+    },
+    { phase, renderer },
+  );
   if (phase !== "pending")
     // Producer-owned presentation signal: the runtime painted the requested
     // geometry and cleared its geometry wait (WebHostSceneRuntime.paint).
@@ -1105,4 +1129,67 @@ test("w3cb006 a Ctrl+wheel reversal on a DOM scene drops the carried travel (STU
     true,
   ]);
   expect(results.map((result) => result.deltaY)).toEqual([[], [], []]);
+});
+
+test.describe("embedded touch panning", () => {
+  test.use({ hasTouch: true });
+  for (const renderer of ["canvas", "dom"] as const) {
+    for (const scenario of [
+      "headroom",
+      "edge",
+      "fits",
+      "drag",
+      "outside",
+    ] as const) {
+      test(`${renderer} ${scenario} routes a real touch pan`, async ({
+        page,
+        context,
+      }) => {
+        const scene = await embeddedChainScene(
+          page,
+          scenario === "outside" ? "drag" : scenario,
+          renderer,
+        );
+        const x = scenario === "outside" ? scene.x + 90 : scene.x;
+        const y = scene.y + 100;
+        const touch = await context.newCDPSession(page);
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x, y }],
+        });
+        for (const travel of [10, 24, 45, 70]) {
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x, y: y - travel }],
+          });
+        }
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+        const records = await scene.child.evaluate(() => {
+          const id = (window as unknown as { __w2id: number }).__w2id;
+          return window.__w2.mouseInputs(id);
+        });
+        if (scenario === "headroom" || scenario === "drag") {
+          expect(records.some((r) => r.includes(":dragged:"))).toBe(true);
+          expect(records.some((r) => r.includes(":up:"))).toBe(true);
+          expect(await outerScrollAfterFrames(page)).toBe(0);
+        } else {
+          await expect
+            .poll(() => page.evaluate(() => window.scrollY))
+            .toBeGreaterThan(0);
+          // Selectable DOM text can keep the press native from the beginning.
+          // Every press that reached Swift must end in cancellation.
+          if (
+            renderer === "canvas" ||
+            records.some((r) => r.includes(":down:"))
+          ) {
+            expect(records.some((r) => r.includes(":cancelled:"))).toBe(true);
+          }
+          expect(records.some((r) => r.includes(":up:"))).toBe(false);
+        }
+      });
+    }
+  }
 });

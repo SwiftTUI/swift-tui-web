@@ -573,6 +573,13 @@ input retains the last valid frame and requests a deduplicated keyframe repair.
 The shared [allocation policy](https://github.com/SwiftTUI/swift-tui/blob/main/docs/HOST-WIRE-CONTRACT.md#allocation-budgets)
 defines exact units, framing recovery, and bitmap limits.
 
+Single-finger pans use the scroll extents and drag targets under the initial
+touch. A scroll view claims a pan when it has room in that direction. A slider
+or capturing gesture claims drags within its published `dragRegions`. Taps
+still reach controls, and swipes over passive content scroll the containing
+page, including across an iframe. Leave the surface and its ancestors at the
+browser's default `touch-action` when embedding a scene.
+
 Forwarded wheel input reaches Swift in whole terminal cells, the unit of
 `ScrollWheelEvent`. A pixel delta is divided by the presented cell width or
 height, a line delta is one cell per line, and a page delta is the presented

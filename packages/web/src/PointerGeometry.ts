@@ -1,6 +1,7 @@
 import type { CellLocation } from "./InputEventEncoder.ts";
 import type {
   WebHostScrollRegion,
+  WebHostSurfaceFrame,
   WebHostSurfaceLinkRow,
 } from "./WebHostSurfaceTransport.ts";
 
@@ -126,6 +127,31 @@ export function wheelTargetCanScroll(
     }
   }
   return false;
+}
+
+/** Directions of finger travel the app can consume at the start of a touch. */
+export function touchPanDirections(
+  frame: WebHostSurfaceFrame | undefined,
+  location: CellLocation,
+) {
+  const drag = frame?.dragRegions?.some(
+    ([x, y, w, h]) =>
+      location.x >= x &&
+      location.x < x + w &&
+      location.y >= y &&
+      location.y < y + h,
+  );
+  const canPan = (dx: number, dy: number) =>
+    drag || wheelTargetCanScroll(frame?.scrollRegions, location, -dx, -dy);
+  const directions = {
+    left: canPan(-1, 0),
+    right: canPan(1, 0),
+    up: canPan(0, -1),
+    down: canPan(0, 1),
+  };
+  return directions.left || directions.right || directions.up || directions.down
+    ? directions
+    : undefined;
 }
 
 /**
