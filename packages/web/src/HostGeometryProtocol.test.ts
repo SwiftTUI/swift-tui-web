@@ -65,7 +65,7 @@ test("geometry echoes survive full, delta, style append and transport epoch rese
   const decoder = new WebHostOutputDecoder();
   const frames = [
     {
-      version: 2,
+      version: 4,
       epoch: 1,
       gen: 1,
       geometryRevision: 0,
@@ -75,7 +75,7 @@ test("geometry echoes survive full, delta, style append and transport epoch rese
       rows: [[[0, "a", 1, 0]]],
     },
     {
-      version: 3,
+      version: 4,
       encoding: "delta",
       epoch: 1,
       gen: 2,
@@ -90,7 +90,7 @@ test("geometry echoes survive full, delta, style append and transport epoch rese
     // A late old layout still must decode, so the presenter can reject it
     // without corrupting the transport baseline used by the following delta.
     {
-      version: 3,
+      version: 4,
       encoding: "delta",
       epoch: 1,
       gen: 3,
@@ -103,7 +103,7 @@ test("geometry echoes survive full, delta, style append and transport epoch rese
       deltaRows: [],
     },
     {
-      version: 2,
+      version: 4,
       epoch: 2,
       gen: 1,
       geometryRevision: Number.MAX_SAFE_INTEGER,
@@ -132,7 +132,7 @@ test("invalid geometry echoes are rejected without inventing a fallback revision
     const decoder = new WebHostOutputDecoder();
     const records = decoder.feed(
       new TextEncoder().encode(
-        `\u001esurface:${JSON.stringify({ version: 2, width: 1, height: 1, styles: [null], rows: [[]], geometryRevision })}\n`,
+        `\u001esurface:${JSON.stringify({ version: 4, width: 1, height: 1, styles: [null], rows: [[]], geometryRevision })}\n`,
       ),
     );
     expect(records.some((record) => record.type === "surface")).toBe(false);
@@ -166,7 +166,7 @@ test("paragraph spacing is an optional bounded geometry extension", () => {
 test("paragraph metadata is a complete snapshot in full and delta frames", () => {
   const decoder = new WebHostOutputDecoder();
   const frame = {
-    version: 2,
+    version: 4,
     epoch: 1,
     gen: 1,
     width: 3,
@@ -189,7 +189,7 @@ test("paragraph metadata is a complete snapshot in full and delta frames", () =>
   if (initial?.type === "surface")
     expect(initial.frame.paragraphs).toEqual(frame.paragraphs);
   const next = read({
-    version: 3,
+    version: 4,
     encoding: "delta",
     epoch: 1,
     gen: 2,

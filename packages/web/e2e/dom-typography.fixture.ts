@@ -50,7 +50,7 @@ const api = {
         }),
       },
       {
-        version: 2,
+        version: 4,
         width: 201,
         height: 5,
         styles: [null, { em: 1 }, { em: 2 }, { em: 3 }],

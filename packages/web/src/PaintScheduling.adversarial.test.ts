@@ -7,7 +7,7 @@ import {
 } from "./SurfacePaintScheduler.ts";
 
 const frame = (overrides: Partial<HostWireFrame> = {}): HostWireFrame => ({
-  version: 2,
+  version: 4,
   epoch: 1,
   width: 4,
   height: 2,

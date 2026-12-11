@@ -25,7 +25,7 @@ interface JourneySnapshot {
   resizeRecords: ResizeObservation[];
   activeAccessibilityID?: string;
   accessibilityOrder: string[];
-  focusPresentation: WebHostSceneRuntime["focusPresentation"];
+  focusIndicator: WebHostSceneRuntime["focusIndicator"];
   wasiEnvironment: Record<string, string>;
 }
 
@@ -138,7 +138,7 @@ window.__swiftTUIPreviewJourney = {
       accessibilityOrder: Array.from(
         document.querySelectorAll<HTMLElement>("[data-accessibility-id]"),
       ).map((element) => element.dataset.accessibilityId ?? ""),
-      focusPresentation: runtime.focusPresentation,
+      focusIndicator: runtime.focusIndicator,
       wasiEnvironment: { ...bridge.environment },
     };
   },
@@ -221,7 +221,7 @@ function publishFrame(
   const inactivePanelID =
     activeTab === 0 ? "root/panel-beta" : "root/panel-alpha";
   const frame: HostWireFrame = {
-    version: 2,
+    version: 4,
     epoch: 1,
     gen: generation,
     sequence,
@@ -309,7 +309,7 @@ function publishFrame(
         content: [20, 37],
       },
     ],
-    focusPresentation: {
+    focusIndicator: {
       focusedIdentity: "root/editor",
       semantics: "edit",
       prefersTextInput: true,

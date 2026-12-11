@@ -122,7 +122,7 @@ describe("host-wire conformance corpus", () => {
       [
         {
           emit: surfaceRecord({
-            version: 2,
+            version: 4,
             epoch: 501,
             gen: 1,
             sequence: 1,
@@ -159,7 +159,7 @@ describe("host-wire conformance corpus", () => {
         },
         {
           emit: surfaceRecord({
-            version: 2,
+            version: 4,
             epoch: 501,
             gen: 2,
             sequence: 2,
@@ -321,7 +321,7 @@ describe("host-wire conformance integrity and schema teeth", () => {
 
   test("binds adjacent drops backwards and refuses to cross a barrier", () => {
     const emitA = { emit: "\u001Esurface:{}\n" };
-    const emitB = { emit: '\u001Esurface:{"version":2}\n' };
+    const emitB = { emit: '\u001Esurface:{"version":4}\n' };
     const expectation = {
       expect: {
         rows: [],
@@ -345,7 +345,7 @@ describe("host-wire conformance integrity and schema teeth", () => {
 
   test("admits a non-JSON surface payload only in the non-json-number class", () => {
     const steps = [
-      { emit: '\u001Esurface:{"version":2,"opacity":NaN}\n' },
+      { emit: '\u001Esurface:{"version":4,"opacity":NaN}\n' },
       { expect: { rows: [], imagesVisible: [], resyncRequests: [] } },
     ];
     expect(() => syntheticFixture(steps)).toThrow(SyntaxError);
@@ -386,7 +386,7 @@ describe("host-wire conformance integrity and schema teeth", () => {
 
   test("w3cb010 every other mutation class still rejects a non-JSON surface payload", () => {
     const steps = [
-      { emit: '\u001Esurface:{"version":2,"opacity":NaN}\n' },
+      { emit: '\u001Esurface:{"version":4,"opacity":NaN}\n' },
       { expect: { rows: [], imagesVisible: [], resyncRequests: [] } },
     ];
     const bindings: Array<Partial<ConformanceManifestEntry>> = [
@@ -455,7 +455,7 @@ describe("host-wire conformance integrity and schema teeth", () => {
 
   test("derives inactive channel record metadata from each raw occurrence", () => {
     const fullRaw = surfaceRecord({
-      version: 2,
+      version: 4,
       epoch: 7,
       gen: 1,
       sequence: 1,
@@ -466,7 +466,7 @@ describe("host-wire conformance integrity and schema teeth", () => {
       images: [],
     });
     const deltaRaw = surfaceRecord({
-      version: 3,
+      version: 4,
       encoding: "delta",
       epoch: 7,
       gen: 2,

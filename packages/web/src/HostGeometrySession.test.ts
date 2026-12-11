@@ -10,7 +10,7 @@ const geometry = {
   cellHeight: 24,
 };
 const frame = (geometryRevision?: number): HostWireFrame => ({
-  version: 2,
+  version: 4,
   width: 2,
   height: 1,
   styles: [null],

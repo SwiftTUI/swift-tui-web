@@ -14,7 +14,7 @@ import {
 
 function frame(overrides: Partial<HostWireFrame> = {}): HostWireFrame {
   return {
-    version: 2,
+    version: 4,
     epoch: 1,
     width: 4,
     height: 2,

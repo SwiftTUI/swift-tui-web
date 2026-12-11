@@ -23,7 +23,7 @@ const image = (id: string, payload = true): HostWireImage => ({
   ...(payload ? { dataBase64: "QQ==" } : {}),
 });
 const frame = (...images: HostWireImage[]): HostWireFrame => ({
-  version: 2,
+  version: 4,
   width: 2,
   height: 1,
   styles: [null],

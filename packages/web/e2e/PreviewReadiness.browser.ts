@@ -19,7 +19,7 @@ interface JourneySnapshot {
   resizeRecords: ResizeObservation[];
   activeAccessibilityID?: string;
   accessibilityOrder: string[];
-  focusPresentation?: {
+  focusIndicator?: {
     focusedIdentity?: string;
     semantics: string;
     prefersTextInput: boolean;
@@ -50,7 +50,7 @@ test("public browser/WASI runtime completes the preview-readiness journey", asyn
   const initial = await snapshot(page);
   expect(initial.wasiEnvironment.SWIFTTUI_TRANSPORT).toBe("surface");
   expect(initial.wasiEnvironment.SWIFTTUI_MODE).toBe("browser");
-  expect(initial.focusPresentation).toEqual({
+  expect(initial.focusIndicator).toEqual({
     focusedIdentity: "root/editor",
     semantics: "edit",
     prefersTextInput: true,

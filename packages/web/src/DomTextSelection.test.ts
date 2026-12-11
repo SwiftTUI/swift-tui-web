@@ -4,7 +4,7 @@ import type { HostWireFrame } from "./HostWireTransport.ts";
 
 test("structural groups and editable fields select, controls and link runs do not", () => {
   const frame: HostWireFrame = {
-    version: 2,
+    version: 4,
     width: 30,
     height: 2,
     styles: [],
@@ -48,7 +48,7 @@ test("structural groups and editable fields select, controls and link runs do no
 
 test("partial control overlap never splits Unicode clusters or enables part of them", () => {
   const selection = new DomTextSelection({
-    version: 2,
+    version: 4,
     width: 4,
     height: 1,
     styles: [],

@@ -6,7 +6,7 @@ import {
 } from "./HostWireTransport.ts";
 
 const full = (fields: Record<string, unknown> = {}): HostWireFrame => ({
-  version: 2,
+  version: 4,
   epoch: 1,
   gen: 1,
   width: 4,
@@ -16,7 +16,7 @@ const full = (fields: Record<string, unknown> = {}): HostWireFrame => ({
   ...fields,
 });
 const delta = (fields: Record<string, unknown> = {}) => ({
-  version: 3,
+  version: 4,
   encoding: "delta",
   epoch: 1,
   gen: 2,
@@ -103,7 +103,7 @@ for (let id = 111; id <= 130; id++) {
         expect(surface(feed(full())[0]).gen).toBe(1);
         break;
       case 119:
-        expect(feed(full({ version: 4 }))[0]).toMatchObject({
+        expect(feed(full({ version: 5 }))[0]).toMatchObject({
           type: "runtimeIssue",
           issue: { code: "surface.unsupportedVersion" },
         });

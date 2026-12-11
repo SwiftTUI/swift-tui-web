@@ -126,7 +126,7 @@ const scene = {
   ): void {
     const scene = requireScene(id);
     const complete: HostWireFrame = {
-      version: 2,
+      version: 4,
       styles: [null],
       rows: [],
       ...frame,
@@ -532,7 +532,7 @@ const socket = {
 
   surfaceFrame(epoch: number, gen: number, text: string): string {
     const frame: HostWireFrame = {
-      version: 2,
+      version: 4,
       epoch,
       gen,
       width: Array.from(text).length,
@@ -550,7 +550,7 @@ const socket = {
     text: string,
   ): string {
     const frame = {
-      version: 3,
+      version: 4,
       encoding: "delta",
       epoch,
       gen,

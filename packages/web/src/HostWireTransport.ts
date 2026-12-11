@@ -291,7 +291,7 @@ export interface HostWireAccessibilityNode {
 }
 
 export interface HostWireAccessibilitySelection {
-  presentation: "menu" | "list" | "radioGroup" | "segmented";
+  pattern: "menu" | "list" | "radioGroup" | "segmented";
   options: {
     id: string;
     label: string;
@@ -391,7 +391,7 @@ export interface HostWireParagraph {
 }
 
 export interface HostWireFrame {
-  version: 1 | 2;
+  version: 4;
   epoch?: number;
   gen?: number;
   sequence?: number;
@@ -415,7 +415,7 @@ export interface HostWireFrame {
   paragraphs?: HostWireParagraph[];
   links?: HostWireLinkRow[];
   linkTargets?: string[];
-  focusPresentation?: HostWireFocusIndicator;
+  focusIndicator?: HostWireFocusIndicator;
   preferredGridWidth?: number;
   preferredGridHeight?: number;
 }
@@ -423,7 +423,7 @@ export interface HostWireFrame {
 export type HostWireDeltaRow = [row: number, cells: HostWireCell[]];
 
 export interface HostWireDeltaFrame {
-  version: 3;
+  version: 4;
   encoding: "delta";
   epoch?: number;
   gen?: number;
@@ -460,7 +460,7 @@ export interface HostWireDeltaFrame {
   paragraphs?: HostWireParagraph[];
   links?: HostWireLinkRow[];
   linkTargets?: string[];
-  focusPresentation?: HostWireFocusIndicator;
+  focusIndicator?: HostWireFocusIndicator;
   preferredGridWidth?: number;
   preferredGridHeight?: number;
 }
@@ -553,14 +553,14 @@ export function isWebHostImageRecoveryId(id: string): boolean {
 }
 
 /**
- * The newest `surface` record version this runtime understands. Unknown
- * additive object keys are ignored by design (older runtimes render newer
- * frames), but a frame declaring a NEWER version than this is surfaced as an
- * error-severity runtime issue instead of silently degrading to a text
- * diagnostic — silent version skew is the failure mode this guards against
- * (F57).
+ * The one `surface` record version this runtime understands, for full frames
+ * and deltas. Unknown additive object keys are ignored by design (older
+ * runtimes render newer frames), but a frame declaring ANOTHER version, newer
+ * or older, is surfaced as an error-severity runtime issue instead of silently
+ * degrading to a text diagnostic — silent version skew is the failure mode
+ * this guards against (F57).
  */
-export const SUPPORTED_HOST_WIRE_VERSION = 3;
+export const SUPPORTED_HOST_WIRE_VERSION = 4;
 
 export class WebHostOutputDecoder {
   private readonly jsonAdmission = new WireJSONAdmission();
@@ -851,12 +851,12 @@ export class WebHostOutputDecoder {
           issue: {
             severity: "error",
             code: "surface.unsupportedVersion",
-            message: `SwiftTUI surface version ${frame.version} is newer than the supported ${SUPPORTED_HOST_WIRE_VERSION}`,
+            message: `SwiftTUI surface version ${frame.version} is not the supported ${SUPPORTED_HOST_WIRE_VERSION}`,
             description:
               "The app emitted a surface record with version " +
               `${frame.version}, but this @swifttui/web runtime understands ` +
-              `versions up to ${SUPPORTED_HOST_WIRE_VERSION}. Update @swifttui/web ` +
-              "to render it.",
+              `version ${SUPPORTED_HOST_WIRE_VERSION} only. Use a SwiftTUI release ` +
+              "and an @swifttui/web release that share a version.",
           },
         };
       }
@@ -1004,7 +1004,7 @@ export class WebHostOutputDecoder {
       paragraphs: frame.paragraphs,
       links: frame.links,
       linkTargets: frame.linkTargets,
-      focusPresentation: frame.focusPresentation,
+      focusIndicator: frame.focusIndicator,
       preferredGridWidth: frame.preferredGridWidth,
       preferredGridHeight: frame.preferredGridHeight,
     };
@@ -1084,7 +1084,7 @@ function declaresUnsupportedHostWireVersion(
   return (
     typeof version === "number" &&
     Number.isSafeInteger(version) &&
-    version > SUPPORTED_HOST_WIRE_VERSION
+    version !== SUPPORTED_HOST_WIRE_VERSION
   );
 }
 
@@ -1155,7 +1155,7 @@ export function encodeRenderStyleControlMessage(
 
 export function encodeCapabilitiesControlMessage(): Uint8Array {
   // The client's wire-capability declaration, sent once after the socket
-  // opens. The declaration is truthful today: this decoder materializes v3
+  // opens. The declaration is truthful today: this decoder materializes
   // delta frames (`materializeDeltaFrame`). Byte shape and key order are
   // pinned by the cross-repo fixture Fixtures/Transport/web-caps-record.txt
   // — swift-tui's input parser consumes the identical bytes, and the
@@ -1281,9 +1281,10 @@ function isHostWireFrame(value: unknown): value is HostWireFrame {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const frame = value as Partial<HostWireFrame>;
+  const frame = value as Partial<HostWireFrame> & { encoding?: unknown };
   return (
-    (frame.version === 1 || frame.version === 2) &&
+    frame.version === SUPPORTED_HOST_WIRE_VERSION &&
+    frame.encoding === undefined &&
     (frame.epoch === undefined) === (frame.gen === undefined) &&
     (frame.sequence === undefined ||
       (Number.isSafeInteger(frame.sequence) && frame.sequence >= 0)) &&
@@ -1314,7 +1315,7 @@ function isHostWireDeltaFrame(value: unknown): value is HostWireDeltaFrame {
   }
   const frame = value as Partial<HostWireDeltaFrame>;
   return (
-    frame.version === 3 &&
+    frame.version === SUPPORTED_HOST_WIRE_VERSION &&
     frame.encoding === "delta" &&
     (frame.sequence === undefined ||
       (Number.isSafeInteger(frame.sequence) && frame.sequence >= 0)) &&
@@ -1385,8 +1386,8 @@ function hasValidAdditiveFrameFields(
     (frame.links === undefined || isHostWireLinks(frame.links)) &&
     (frame.linkTargets === undefined ||
       isHostWireLinkTargets(frame.linkTargets)) &&
-    (frame.focusPresentation === undefined ||
-      isHostWireFocusIndicator(frame.focusPresentation)) &&
+    (frame.focusIndicator === undefined ||
+      isHostWireFocusIndicator(frame.focusIndicator)) &&
     (frame.preferredGridWidth === undefined ||
       (Number.isSafeInteger(frame.preferredGridWidth) &&
         frame.preferredGridWidth >= 0)) &&
@@ -1570,9 +1571,7 @@ function isAccessibilitySelection(
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const selection = value as HostWireAccessibilitySelection;
   if (
-    !["menu", "list", "radioGroup", "segmented"].includes(
-      selection.presentation,
-    ) ||
+    !["menu", "list", "radioGroup", "segmented"].includes(selection.pattern) ||
     !Array.isArray(selection.options) ||
     selection.options.length > 65536
   )

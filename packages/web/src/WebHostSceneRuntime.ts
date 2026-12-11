@@ -829,18 +829,18 @@ export class WebHostSceneRuntime {
   }
 
   /**
-   * The current frame's settled focus presentation, when the app published
+   * The current frame's settled focus indicator, when the app published
    * one. `prefersTextInput` is what the Android host uses to gate its IME;
    * embedders can drive virtual-keyboard or focus affordances from it.
    */
-  get focusPresentation(): HostWireFocusIndicator | undefined {
-    const presentation = this.currentFrame?.focusPresentation;
-    if (!presentation) {
+  get focusIndicator(): HostWireFocusIndicator | undefined {
+    const indicator = this.currentFrame?.focusIndicator;
+    if (!indicator) {
       return undefined;
     }
     return {
-      ...presentation,
-      semantics: normalizeSemantics(presentation.semantics),
+      ...indicator,
+      semantics: normalizeSemantics(indicator.semantics),
     };
   }
 

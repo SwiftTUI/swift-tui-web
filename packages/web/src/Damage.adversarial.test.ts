@@ -77,7 +77,7 @@ function unionHostWireDamage(
     b.requiresFullGraphicsReplay;
   const changed = new Set(full ? [] : [...coverage(a), ...coverage(b)]);
   const frame = (updated: boolean): HostWireFrame => ({
-    version: 2,
+    version: 4,
     width: 8,
     height: 3,
     styles: [null],

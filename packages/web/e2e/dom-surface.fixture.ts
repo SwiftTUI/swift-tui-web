@@ -28,7 +28,7 @@ const runtime = new WebHostSceneRuntime({
 await runtime.mount();
 runtime.setVisible(true);
 const frame: HostWireFrame = {
-  version: 2,
+  version: 4,
   width: 60,
   height: 10,
   styles: [null, { fg: "#ff0000", em: 16 }],
@@ -138,7 +138,7 @@ const api = {
         style: normalizeWebHostTerminalStyle({ fontSize: 16 }),
       },
       {
-        version: 2,
+        version: 4,
         width: 12,
         height: 2,
         styles: [null],
@@ -176,7 +176,7 @@ const api = {
       style: normalizeWebHostTerminalStyle({}),
     };
     const f: HostWireFrame = {
-      version: 2,
+      version: 4,
       width: 12,
       height: 1,
       styles: [null],
@@ -333,7 +333,7 @@ const api = {
     dom.style.width = `${width * texts.length}px`;
     dom.style.height = `${height}px`;
     const f: HostWireFrame = {
-      version: 2,
+      version: 4,
       width: texts.length,
       height: 1,
       styles: [null],

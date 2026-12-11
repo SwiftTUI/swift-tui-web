@@ -45,7 +45,7 @@ const api = {
       style,
     };
     const frames: HostWireFrame[] = [0, 1].map((phase) => ({
-      version: 2,
+      version: 4,
       width,
       height,
       styles: [

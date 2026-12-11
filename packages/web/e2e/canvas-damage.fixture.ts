@@ -55,7 +55,7 @@ window.runCanvasClipQualification = () => {
   canvas.width = 1600 * window.devicePixelRatio;
   canvas.height = 60 * cellHeight * window.devicePixelRatio;
   const frame: HostWireFrame = {
-    version: 2,
+    version: 4,
     width: 160,
     height: 60,
     styles: [null],
@@ -158,7 +158,7 @@ window.runCanvasDamageAudit = async (overlapping) => {
     });
   }
   const initial: HostWireFrame = {
-    version: 2,
+    version: 4,
     width: 8,
     height: 4,
     styles: [null, { bg: "#0000ff" }],
@@ -275,7 +275,7 @@ window.runCanvasGlyphDamageAudit = (previous, next) => {
   const cellHeight = 27;
   const metrics = { columns: 4, rows: 1, cellWidth, cellHeight, style };
   const frame = (text: string): HostWireFrame => ({
-    version: 2,
+    version: 4,
     width: 4,
     height: 1,
     styles: [{ em: 2 }],

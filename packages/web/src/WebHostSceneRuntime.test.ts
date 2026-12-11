@@ -329,7 +329,7 @@ test("a container resize immediately repaints the retained frame at the new full
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 10,
           height: 4,
           styles: [null],
@@ -395,7 +395,7 @@ test("runtime redraws only damaged cells when a compatible frame includes damage
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -418,7 +418,7 @@ test("runtime redraws only damaged cells when a compatible frame includes damage
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -484,7 +484,7 @@ test("runtime redraws spanning cells that overlap a dirty range", async () => {
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 6,
           height: 1,
           styles: [null],
@@ -503,7 +503,7 @@ test("runtime redraws spanning cells that overlap a dirty range", async () => {
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 6,
           height: 1,
           styles: [null],
@@ -566,7 +566,7 @@ test("runtime clears stale overlay text when dirty rects remove an overlay", asy
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 24,
           height: 4,
           styles: [null],
@@ -578,7 +578,7 @@ test("runtime clears stale overlay text when dirty rects remove an overlay", asy
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 24,
           height: 4,
           styles: [null],
@@ -608,7 +608,7 @@ test("runtime clears stale overlay text when dirty rects remove an overlay", asy
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 24,
           height: 4,
           styles: [null],
@@ -655,7 +655,7 @@ test("runtime skips canvas drawing for compatible empty damage", async () => {
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -670,7 +670,7 @@ test("runtime skips canvas drawing for compatible empty damage", async () => {
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -714,7 +714,7 @@ test("runtime clears dirty rows when an image disappears", async () => {
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -740,7 +740,7 @@ test("runtime clears dirty rows when an image disappears", async () => {
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -968,7 +968,7 @@ test("WASI retries one keyframe resync after shared input capacity returns", asy
     expect(reader.availableBytes()).toBe(filler.byteLength);
 
     const missingBaselineDelta = surfaceRecord({
-      version: 3,
+      version: 4,
       encoding: "delta",
       epoch: 7,
       gen: 2,
@@ -1159,7 +1159,7 @@ test("runtime mounts accessibility tree and announces live-region changes", asyn
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -1234,7 +1234,7 @@ test("runtime mounts accessibility tree and announces live-region changes", asyn
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -1269,7 +1269,7 @@ test("runtime mounts accessibility tree and announces live-region changes", asyn
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -1290,7 +1290,7 @@ test("runtime mounts accessibility tree and announces live-region changes", asyn
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -1359,7 +1359,7 @@ test("unknown accessibility tokens preserve rendering and apply consumer default
     expect(announcer.getAttribute("aria-live")).toBe("polite");
     expect(announcer.textContent).toBe("");
     expect(announcer.children[0]?.getAttribute("aria-label")).toBe("Ready");
-    expect(runtime.focusPresentation?.semantics).toBe("automatic");
+    expect(runtime.focusIndicator?.semantics).toBe("automatic");
     expect(
       runtime.terminalMount.children.some(
         (child) => child.className === "webhost-scene__diagnostic",
@@ -1410,7 +1410,7 @@ test("runtime decodes surface images once and reuses the cached image", async ()
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -1485,7 +1485,7 @@ test("runtime decodes surface images once and reuses the cached image", async ()
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -1562,7 +1562,7 @@ test("Canvas decode failure requests WASI image recovery and repaints the same s
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           epoch: 21,
           gen: 1,
           width: 4,
@@ -1596,7 +1596,7 @@ test("Canvas decode failure requests WASI image recovery and repaints the same s
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           epoch: 21,
           gen: 2,
           width: 4,
@@ -1674,7 +1674,7 @@ test("runtime draws box and block elements procedurally instead of as font glyph
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [
@@ -1781,7 +1781,7 @@ test("runtime draws rounded box corners with the cell foreground stroke", async 
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 1,
           styles: [
@@ -1929,7 +1929,7 @@ test("runtime reports each completed presenter paint with the applied frame", as
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 1,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -1981,7 +1981,7 @@ test("coalesced paints report the newest frame and the superseded count", async 
       bridge.stdout.write(
         encoder.encode(
           surfaceRecord({
-            version: 1,
+            version: 4,
             width: 4,
             height: 2,
             styles: [null],
@@ -2208,7 +2208,7 @@ test("runtime can run as a passive embed without stealing focus or wheel scroll"
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -3063,7 +3063,7 @@ test("clicking a hyperlink cell opens its target through the handler", async () 
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -3181,7 +3181,7 @@ test("pointer over a hyperlink shows a pointer cursor", async () => {
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -3239,7 +3239,7 @@ test("accessibility nodes marked hidden stay out of the ARIA tree", async () => 
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -3353,7 +3353,7 @@ test("children of duplicate parents nest under their own parent, and an ambiguou
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -3395,7 +3395,7 @@ test("children of duplicate parents nest under their own parent, and an ambiguou
   }
 });
 
-test("runtime exposes focus presentation and preferred grid size", async () => {
+test("runtime exposes the focus indicator and preferred grid size", async () => {
   const dom = installFakeDOM();
   try {
     const bridge = new BrowserWASIBridge({
@@ -3413,18 +3413,18 @@ test("runtime exposes focus presentation and preferred grid size", async () => {
     });
 
     await runtime.mount();
-    expect(runtime.focusPresentation).toBeUndefined();
+    expect(runtime.focusIndicator).toBeUndefined();
     expect(runtime.preferredGridSize).toBeUndefined();
 
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
           rows: [[], []],
-          focusPresentation: {
+          focusIndicator: {
             focusedIdentity: "root/field",
             semantics: "edit",
             prefersTextInput: true,
@@ -3436,7 +3436,7 @@ test("runtime exposes focus presentation and preferred grid size", async () => {
       ),
     );
 
-    expect(runtime.focusPresentation).toEqual({
+    expect(runtime.focusIndicator).toEqual({
       focusedIdentity: "root/field",
       semantics: "edit",
       prefersTextInput: true,
@@ -3447,12 +3447,12 @@ test("runtime exposes focus presentation and preferred grid size", async () => {
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
           rows: [[], []],
-          focusPresentation: {
+          focusIndicator: {
             focusedIdentity: "root/future",
             semantics: "future-focus",
             prefersTextInput: false,
@@ -3462,7 +3462,7 @@ test("runtime exposes focus presentation and preferred grid size", async () => {
       ),
     );
 
-    expect(runtime.focusPresentation).toEqual({
+    expect(runtime.focusIndicator).toEqual({
       focusedIdentity: "root/future",
       semantics: "automatic",
       prefersTextInput: false,
@@ -3524,7 +3524,7 @@ async function mountBatchedRuntime(
       bridge.stdout.write(
         encoder.encode(
           surfaceRecord({
-            version: 2,
+            version: 4,
             epoch: 1,
             width: 4,
             height: 2,
@@ -3662,7 +3662,7 @@ test("pointer geometry and frame getters follow the newest frame before it is pa
       linkTargets: ["https://b.example/row1"],
       preferredGridWidth: 12,
       preferredGridHeight: 5,
-      focusPresentation: {
+      focusIndicator: {
         focusedIdentity: "root/b",
         semantics: "automatic",
         prefersTextInput: true,
@@ -3672,7 +3672,7 @@ test("pointer geometry and frame getters follow the newest frame before it is pa
     expect(context.operations).toEqual([]);
 
     expect(runtime.preferredGridSize).toEqual({ width: 12, height: 5 });
-    expect(runtime.focusPresentation?.focusedIdentity).toBe("root/b");
+    expect(runtime.focusIndicator?.focusedIdentity).toBe("root/b");
 
     // Clicking where the link *was* opens nothing; clicking where the app now
     // has it opens the new target — the app already lives in frame 2.
@@ -3983,7 +3983,7 @@ test('the default scheduler is the global animation frame; "synchronous" opts ou
     clock.cancelAnimationFrame(handle)) as typeof cancelAnimationFrame;
   try {
     const frame = {
-      version: 2,
+      version: 4,
       width: 4,
       height: 2,
       styles: [null],
@@ -4377,7 +4377,7 @@ async function mountWheelScene(options: {
 
   await runtime.mount();
   const frame: Record<string, unknown> = {
-    version: 2,
+    version: 4,
     width: 4,
     height: 2,
     styles: [null],
@@ -4421,7 +4421,7 @@ async function modifiedWheelSequence(options: {
   bridge.stdout.write(
     encoder.encode(
       surfaceRecord({
-        version: 2,
+        version: 4,
         width: 4,
         height: 2,
         styles: [null],
@@ -5071,7 +5071,7 @@ test("runtime forwards observable DOM image misses through the optional bridge s
     await runtime.fontReady;
 
     sink?.presentSurface({
-      version: 2,
+      version: 4,
       epoch: 90,
       gen: 1,
       width: 2,
@@ -5114,7 +5114,7 @@ test("dom renderer selects plain text while Alt-drag on controls stays app input
     bridge.stdout.write(
       encoder.encode(
         surfaceRecord({
-          version: 2,
+          version: 4,
           width: 4,
           height: 2,
           styles: [null],
@@ -5308,7 +5308,7 @@ test("reconnecting a shared Canvas blocks stale page input until the fresh frame
     });
     await runtime.mount();
     const frame = {
-      version: 2 as const,
+      version: 4 as const,
       epoch: 1,
       gen: 1,
       width: 4,

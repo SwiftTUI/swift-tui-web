@@ -150,7 +150,7 @@ unreleased framework is coordination-owned until a released tag is adopted.
 | --- | --- | --- |
 | Reading order | Presented | Ordered `data-accessibility-id` tree |
 | Names and roles | Presented | `tablist`, `tab`, `textbox`, `status`, and `img` attributes |
-| Focus visibility | Runtime-origin only | Focused editor node and `focusPresentation` |
+| Focus visibility | Runtime-origin only | Focused editor node and `focusIndicator` |
 | Live announcements | Presented | Polite counter announcement |
 | Hidden content | Presented | Inactive panel is absent from the ARIA tree |
 | Text cursor anchoring | DOM projected | `DomFocus.browser.ts` checks the painted caret against shared presented geometry |

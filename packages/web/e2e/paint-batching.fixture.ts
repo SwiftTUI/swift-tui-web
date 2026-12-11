@@ -139,7 +139,7 @@ async function mountScene(options: {
     present: (frame) => {
       bridge.stdout.write(
         `\u001Esurface:${JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 1,
           width: options.width,
           height: options.height,

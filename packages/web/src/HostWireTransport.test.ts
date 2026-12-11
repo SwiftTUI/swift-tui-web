@@ -61,7 +61,7 @@ test("decoder preserves typed image records", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":1,"width":2,"height":1,"styles":[null],"rows":[[]],' +
+      '\u001Esurface:{"version":4,"width":2,"height":1,"styles":[null],"rows":[[]],' +
         '"images":[{"id":"png:test","format":"png","bounds":[0,0,1,1],' +
         '"visibleBounds":[0,0,1,1],"scalingMode":"stretch","opacity":0.4,' +
         '"pixelSize":[1,1],' +
@@ -88,7 +88,7 @@ test("decoder preserves presentation damage records", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":1,"width":2,"height":2,"styles":[null],"rows":[[],[]],' +
+      '\u001Esurface:{"version":4,"width":2,"height":2,"styles":[null],"rows":[[],[]],' +
         '"images":[],"damage":{"textRows":[[1,[[0,2]]]],' +
         '"requiresFullTextRepaint":false,"requiresFullGraphicsReplay":false}}\n',
     ),
@@ -102,11 +102,11 @@ test("decoder preserves presentation damage records", () => {
   });
 });
 
-test("decoder accepts v2 accessibility trees", () => {
+test("decoder accepts accessibility trees", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":2,"sequence":9,"width":2,"height":1,' +
+      '\u001Esurface:{"version":4,"sequence":9,"width":2,"height":1,' +
         '"styles":[null],"rows":[[]],' +
         '"accessibilityTree":[{"id":"root/button","parentId":"root","rect":[0,0,2,1],' +
         '"role":"button","label":"Save","hint":"Writes the file",' +
@@ -117,7 +117,7 @@ test("decoder accepts v2 accessibility trees", () => {
   );
 
   const frame = surfaceFrame(records[0]);
-  expect(frame.version).toBe(2);
+  expect(frame.version).toBe(4);
   expect(frame.sequence).toBe(9);
   expect(frame.accessibilityTree).toEqual([
     {
@@ -145,7 +145,7 @@ test("decoder accepts imperative accessibility announcements", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":2,"width":2,"height":1,"styles":[null],"rows":[[]],' +
+      '\u001Esurface:{"version":4,"width":2,"height":1,"styles":[null],"rows":[[]],' +
         '"accessibilityAnnouncements":[{"message":"Saved","politeness":"assertive"},' +
         '{"message":"Queued","politeness":"polite"}]}\n',
     ),
@@ -167,7 +167,7 @@ test("decoder preserves structurally valid unknown wire tokens for consumer norm
   expect(records).toHaveLength(1);
   const frame = surfaceFrame(records[0]);
   expect(frame.rows[0]).toEqual([[0, "A", 1, 0]]);
-  expect(frame.focusPresentation?.semantics).toBe("future-focus");
+  expect(frame.focusIndicator?.semantics).toBe("future-focus");
   expect(frame.accessibilityTree?.[0]?.liveRegion).toBe("future-live");
   expect(frame.accessibilityAnnouncements?.[0]?.politeness).toBe(
     "future-politeness",
@@ -179,7 +179,7 @@ test("decoder preserves structurally valid unknown wire tokens for consumer norm
 test("decoder rejects malformed accessibility trees as diagnostic text", () => {
   const decoder = new WebHostOutputDecoder();
   const line =
-    '\u001Esurface:{"version":2,"width":2,"height":1,"styles":[null],"rows":[[]],' +
+    '\u001Esurface:{"version":4,"width":2,"height":1,"styles":[null],"rows":[[]],' +
     '"accessibilityTree":[{"id":"missing-rect","role":"button"}]}\n';
 
   expect(decoder.feed(encoder.encode(line))).toEqual([
@@ -193,13 +193,13 @@ test("decoder rejects malformed accessibility trees as diagnostic text", () => {
 test("decoder keeps malformed surface output visible as text", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
-    encoder.encode('\u001Esurface:{"version":1,"width":2}\n'),
+    encoder.encode('\u001Esurface:{"version":4,"width":2}\n'),
   );
 
   expect(records).toEqual([
     {
       type: "text",
-      text: '\u001Esurface:{"version":1,"width":2}\n',
+      text: '\u001Esurface:{"version":4,"width":2}\n',
     },
   ]);
 });
@@ -299,9 +299,9 @@ test("decoder materializes delta surface frames from a full baseline", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":2,"width":2,"height":2,"styles":[null],' +
+      '\u001Esurface:{"version":4,"width":2,"height":2,"styles":[null],' +
         '"rows":[[[0,"A",1,0]],[[0,"B",1,0]]],"images":[]}\n' +
-        '\u001Esurface:{"version":3,"encoding":"delta","width":2,"height":2,' +
+        '\u001Esurface:{"version":4,"encoding":"delta","width":2,"height":2,' +
         '"sequence":7,"styles":[null],"deltaRows":[[1,[[0,"C",1,0]]]],"images":[],' +
         '"damage":{"textRows":[[1,[[0,1]]]],' +
         '"requiresFullTextRepaint":false,"requiresFullGraphicsReplay":false}}\n',
@@ -310,7 +310,7 @@ test("decoder materializes delta surface frames from a full baseline", () => {
 
   expect(records.map((record) => record.type)).toEqual(["surface", "surface"]);
   expect(surfaceFrame(records[1])).toEqual({
-    version: 2,
+    version: 4,
     sequence: 7,
     width: 2,
     height: 2,
@@ -334,8 +334,8 @@ test("each delta replaces the presented drag targets, including when omitted", (
       )[0],
     );
   const base = { width: 2, height: 1, styles: [null] };
-  feed({ ...base, version: 2, rows: [], dragRegions: [[0, 0, 1, 1]] });
-  const delta = { ...base, version: 3, encoding: "delta", deltaRows: [] };
+  feed({ ...base, version: 4, rows: [], dragRegions: [[0, 0, 1, 1]] });
+  const delta = { ...base, version: 4, encoding: "delta", deltaRows: [] };
   expect(feed({ ...delta, dragRegions: [[1, 0, 1, 1]] }).dragRegions).toEqual([
     [1, 0, 1, 1],
   ]);
@@ -346,11 +346,11 @@ test("delta frames update image opacity without repeating payload bytes", () => 
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":2,"width":1,"height":1,"styles":[null],' +
+      '\u001Esurface:{"version":4,"width":1,"height":1,"styles":[null],' +
         '"rows":[[[0," ",1,0]]],"images":[{"id":"png:same","format":"png",' +
         '"bounds":[0,0,1,1],"visibleBounds":[0,0,1,1],' +
         '"scalingMode":"stretch","opacity":0.2,"dataBase64":"eA=="}]}\n' +
-        '\u001Esurface:{"version":3,"encoding":"delta","width":1,"height":1,' +
+        '\u001Esurface:{"version":4,"encoding":"delta","width":1,"height":1,' +
         '"styles":[null],"deltaRows":[],"images":[{"id":"png:same",' +
         '"format":"png","bounds":[0,0,1,1],"visibleBounds":[0,0,1,1],' +
         '"scalingMode":"stretch","opacity":0.8}]}\n',
@@ -366,12 +366,12 @@ test("decoder splices an appended style table onto its retained one", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":2,"epoch":5,"gen":1,"width":2,"height":1,' +
+      '\u001Esurface:{"version":4,"epoch":5,"gen":1,"width":2,"height":1,' +
         '"styles":[null,{"fg":"#FF0000FF"}],' +
         '"rows":[[[0,"A",1,1],[1,"B",1,0]]],"images":[]}\n' +
         // Negotiated append shape: `stylesBase` names the end of the retained
         // table, and `styles` carries only what this record added.
-        '\u001Esurface:{"version":3,"encoding":"delta","epoch":5,"gen":2,' +
+        '\u001Esurface:{"version":4,"encoding":"delta","epoch":5,"gen":2,' +
         '"baselineGen":1,"width":2,"height":1,"stylesBase":2,' +
         '"styles":[{"fg":"#0000FFFF"}],' +
         '"deltaRows":[[0,[[0,"C",1,2],[1,"D",1,1]]]],"images":[]}\n',
@@ -399,12 +399,12 @@ test("decoder refuses an appended style table whose base does not match", () => 
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":2,"epoch":6,"gen":1,"width":1,"height":1,' +
+      '\u001Esurface:{"version":4,"epoch":6,"gen":1,"width":1,"height":1,' +
         '"styles":[null,{"fg":"#FF0000FF"}],' +
         '"rows":[[[0,"A",1,1]]],"images":[]}\n' +
         // A base of 1 claims the retained table has one entry; it has two.
         // Splicing anyway would silently paint every cell in the wrong style.
-        '\u001Esurface:{"version":3,"encoding":"delta","epoch":6,"gen":2,' +
+        '\u001Esurface:{"version":4,"encoding":"delta","epoch":6,"gen":2,' +
         '"baselineGen":1,"width":1,"height":1,"stylesBase":1,' +
         '"styles":[{"fg":"#0000FFFF"}],' +
         '"deltaRows":[[0,[[0,"C",1,2]]]],"images":[]}\n',
@@ -421,16 +421,16 @@ test("decoder rebaselines a full frame received after a delta", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":2,"width":2,"height":1,' +
+      '\u001Esurface:{"version":4,"width":2,"height":1,' +
         '"styles":[null,{"fg":"#FF0000FF"},{"fg":"#0000FFFF"}],' +
         '"rows":[[[0,"A",1,1],[1,"B",1,2]]],"images":[]}\n' +
-        '\u001Esurface:{"version":3,"encoding":"delta","width":2,"height":1,' +
+        '\u001Esurface:{"version":4,"encoding":"delta","width":2,"height":1,' +
         '"sequence":2,"styles":[null,{"fg":"#FF0000FF"},{"fg":"#0000FFFF"}],' +
         '"deltaRows":[[0,[[0,"C",1,2],[1,"D",1,1]]]],"images":[]}\n' +
-        '\u001Esurface:{"version":2,"width":2,"height":1,"sequence":3,' +
+        '\u001Esurface:{"version":4,"width":2,"height":1,"sequence":3,' +
         '"styles":[null,{"fg":"#0000FFFF"},{"fg":"#FF0000FF"}],' +
         '"rows":[[[0,"E",1,1],[1,"F",1,2]]],"images":[]}\n' +
-        '\u001Esurface:{"version":3,"encoding":"delta","width":2,"height":1,' +
+        '\u001Esurface:{"version":4,"encoding":"delta","width":2,"height":1,' +
         '"sequence":4,"styles":[null,{"fg":"#0000FFFF"},{"fg":"#FF0000FF"}],' +
         '"deltaRows":[[0,[[0,"G",1,2],[1,"H",1,1]]]],"images":[]}\n',
     ),
@@ -460,7 +460,7 @@ test("decoder dedupes stale-baseline resync until a keyframe recovers", () => {
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 17,
           gen: 1,
           width: 2,
@@ -471,7 +471,7 @@ test("decoder dedupes stale-baseline resync until a keyframe recovers", () => {
         "\n" +
         "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 17,
           gen: 3,
@@ -500,7 +500,7 @@ test("decoder dedupes stale-baseline resync until a keyframe recovers", () => {
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 17,
           gen: 3,
@@ -522,7 +522,7 @@ test("decoder dedupes stale-baseline resync until a keyframe recovers", () => {
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 17,
           gen: 4,
           width: 2,
@@ -533,7 +533,7 @@ test("decoder dedupes stale-baseline resync until a keyframe recovers", () => {
         "\n" +
         "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 17,
           gen: 5,
@@ -564,7 +564,7 @@ test("decoder dedupes stale-baseline resync until a keyframe recovers", () => {
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 17,
           gen: 7,
@@ -589,7 +589,7 @@ test("decoder coalesces deterministic per-epoch image resync without request sto
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 31,
           gen: 1,
           width: 2,
@@ -619,7 +619,7 @@ test("decoder keeps keyframe and image recovery independently pending", () => {
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 32,
           gen: 1,
           width: 2,
@@ -630,7 +630,7 @@ test("decoder keeps keyframe and image recovery independently pending", () => {
         "\n" +
         "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 32,
           gen: 3,
@@ -659,7 +659,7 @@ test("decoder clears only payload-arrived image ids and resets outstanding ids o
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 40,
           gen: 1,
           width: 2,
@@ -678,7 +678,7 @@ test("decoder clears only payload-arrived image ids and resets outstanding ids o
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 40,
           gen: 2,
           width: 2,
@@ -719,7 +719,7 @@ test("decoder clears only payload-arrived image ids and resets outstanding ids o
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 41,
           gen: 1,
           width: 2,
@@ -743,7 +743,7 @@ test("decoder clears only payload-arrived image ids and resets outstanding ids o
 test("one image repair deduplicates payloads, preserves a miss, and releases a disappeared ID", () => {
   const decoder = new WebHostOutputDecoder();
   const frame: HostWireFrame = {
-    version: 2,
+    version: 4,
     epoch: 44,
     gen: 1,
     width: 2,
@@ -798,7 +798,7 @@ test("decoder bounds outstanding image recovery and sweeps disappeared ids", () 
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 45,
           gen: 1,
           width: 2,
@@ -835,7 +835,7 @@ test("decoder bounds outstanding image recovery and sweeps disappeared ids", () 
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 45,
           gen: 2,
           width: 2,
@@ -862,7 +862,7 @@ test("decoder requeues failed keyframe and image resync deliveries independently
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 51,
           gen: 2,
@@ -897,7 +897,7 @@ test("decoder refuses a partial delivery stamp tuple and requests resync", () =>
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 23,
           gen: 1,
           width: 2,
@@ -908,7 +908,7 @@ test("decoder refuses a partial delivery stamp tuple and requests resync", () =>
         "\n" +
         "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 23,
           baselineGen: 1,
@@ -936,9 +936,9 @@ test("decoder preserves legacy unstamped delta behavior", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
-      '\u001Esurface:{"version":2,"width":2,"height":1,"styles":[null],' +
+      '\u001Esurface:{"version":4,"width":2,"height":1,"styles":[null],' +
         '"rows":[[[0,"A",1,0]]]}\n' +
-        '\u001Esurface:{"version":3,"encoding":"delta","width":2,"height":1,' +
+        '\u001Esurface:{"version":4,"encoding":"delta","width":2,"height":1,' +
         '"styles":[null],"deltaRows":[[0,[[0,"B",1,0]]]]}\n',
     ),
   );
@@ -951,7 +951,7 @@ test("decoder preserves legacy unstamped delta behavior", () => {
 test("decoder drops a delta received before any full baseline", () => {
   const decoder = new WebHostOutputDecoder();
   const line =
-    '\u001Esurface:{"version":3,"encoding":"delta","width":2,"height":2,' +
+    '\u001Esurface:{"version":4,"encoding":"delta","width":2,"height":2,' +
     '"styles":[null],"deltaRows":[[1,[[0,"C",1,0]]]],"images":[]}\n';
 
   expect(decoder.feed(encoder.encode(line))).toEqual([
@@ -968,7 +968,7 @@ test("decoder requests a keyframe for a stamped delta received without a baselin
   const line =
     "\u001Esurface:" +
     JSON.stringify({
-      version: 3,
+      version: 4,
       encoding: "delta",
       epoch: 9,
       gen: 2,
@@ -992,10 +992,10 @@ test("decoder requests a keyframe for a stamped delta received without a baselin
 test("decoder drops a delta whose dimensions have no compatible baseline", () => {
   const decoder = new WebHostOutputDecoder();
   const baseline =
-    '\u001Esurface:{"version":2,"width":2,"height":2,"styles":[null],' +
+    '\u001Esurface:{"version":4,"width":2,"height":2,"styles":[null],' +
     '"rows":[[[0,"A",1,0]],[[0,"B",1,0]]]}\n';
   const delta =
-    '\u001Esurface:{"version":3,"encoding":"delta","width":3,"height":2,' +
+    '\u001Esurface:{"version":4,"encoding":"delta","width":3,"height":2,' +
     '"styles":[null],"deltaRows":[[1,[[0,"C",1,0]]]],"images":[]}\n';
 
   const records = decoder.feed(encoder.encode(baseline + delta));
@@ -1004,7 +1004,7 @@ test("decoder drops a delta whose dimensions have no compatible baseline", () =>
     {
       type: "surface",
       frame: {
-        version: 2,
+        version: 4,
         width: 2,
         height: 2,
         styles: [null],
@@ -1024,7 +1024,7 @@ test("decoder requests a keyframe when a stamped delta has incompatible dimensio
   const baseline =
     "\u001Esurface:" +
     JSON.stringify({
-      version: 2,
+      version: 4,
       epoch: 11,
       gen: 1,
       width: 2,
@@ -1036,7 +1036,7 @@ test("decoder requests a keyframe when a stamped delta has incompatible dimensio
   const delta =
     "\u001Esurface:" +
     JSON.stringify({
-      version: 3,
+      version: 4,
       encoding: "delta",
       epoch: 11,
       gen: 2,
@@ -1064,10 +1064,10 @@ test("decoder requests a keyframe when a stamped delta has incompatible dimensio
 test("decoder refuses delta surface output with out-of-range row indexes", () => {
   const decoder = new WebHostOutputDecoder();
   const baseline =
-    '\u001Esurface:{"version":2,"width":2,"height":2,"styles":[null],' +
+    '\u001Esurface:{"version":4,"width":2,"height":2,"styles":[null],' +
     '"rows":[[[0,"A",1,0]],[[0,"B",1,0]]]}\n';
   const delta =
-    '\u001Esurface:{"version":3,"encoding":"delta","width":2,"height":2,' +
+    '\u001Esurface:{"version":4,"encoding":"delta","width":2,"height":2,' +
     '"styles":[null],"deltaRows":[[2,[[0,"C",1,0]]]],"images":[]}\n';
 
   const records = decoder.feed(encoder.encode(baseline + delta));
@@ -1085,10 +1085,10 @@ test("decoder refuses delta surface output with out-of-range row indexes", () =>
 test("decoder keeps delta surface output with malformed cells visible as text", () => {
   const decoder = new WebHostOutputDecoder();
   const baseline =
-    '\u001Esurface:{"version":2,"width":2,"height":2,"styles":[null],' +
+    '\u001Esurface:{"version":4,"width":2,"height":2,"styles":[null],' +
     '"rows":[[[0,"A",1,0]],[[0,"B",1,0]]]}\n';
   const delta =
-    '\u001Esurface:{"version":3,"encoding":"delta","width":2,"height":2,' +
+    '\u001Esurface:{"version":4,"encoding":"delta","width":2,"height":2,' +
     '"styles":[null],"deltaRows":[[1,[["not-a-cell"],[1,"C",1,"bad-style"]]]],"images":[]}\n';
 
   const records = decoder.feed(encoder.encode(baseline + delta));
@@ -1132,13 +1132,13 @@ test("mouse input encoder preserves fractional cell coordinates", () => {
   ).toBe("\u001Emouse:moved:-0.25:99.5:none:0:0:0\n");
 });
 
-test("decoder parses hyperlink runs, focus presentation, and preferred grid size", () => {
+test("decoder parses hyperlink runs, focus indicator, and preferred grid size", () => {
   const decoder = new WebHostOutputDecoder();
   const records = decoder.feed(
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           sequence: 9,
           width: 4,
           height: 2,
@@ -1160,7 +1160,7 @@ test("decoder parses hyperlink runs, focus presentation, and preferred grid size
             ],
           ],
           linkTargets: ["https://a.example/docs", "https://b.example"],
-          focusPresentation: {
+          focusIndicator: {
             focusedIdentity: "root/field",
             semantics: "edit",
             prefersTextInput: true,
@@ -1198,7 +1198,7 @@ test("decoder parses hyperlink runs, focus presentation, and preferred grid size
     "https://a.example/docs",
     "https://b.example",
   ]);
-  expect(frame.focusPresentation).toEqual({
+  expect(frame.focusIndicator).toEqual({
     focusedIdentity: "root/field",
     semantics: "edit",
     prefersTextInput: true,
@@ -1215,7 +1215,7 @@ test("delta frames carry the additive fields onto the materialized frame", () =>
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           sequence: 1,
           width: 2,
           height: 1,
@@ -1230,7 +1230,7 @@ test("delta frames carry the additive fields onto the materialized frame", () =>
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           sequence: 2,
           width: 2,
@@ -1239,7 +1239,7 @@ test("delta frames carry the additive fields onto the materialized frame", () =>
           deltaRows: [[0, [[0, "y", 1, 0]]]],
           links: [[0, [[0, 1, 0]]]],
           linkTargets: ["https://a.example"],
-          focusPresentation: {
+          focusIndicator: {
             semantics: "activate",
             prefersTextInput: false,
             hasFocusedRegion: true,
@@ -1257,7 +1257,7 @@ test("delta frames carry the additive fields onto the materialized frame", () =>
   expect(frame.rows[0]).toEqual([[0, "y", 1, 0]]);
   expect(frame.links).toEqual([[0, [[0, 1, 0]]]]);
   expect(frame.linkTargets).toEqual(["https://a.example"]);
-  expect(frame.focusPresentation?.semantics).toBe("activate");
+  expect(frame.focusIndicator?.semantics).toBe("activate");
   expect(frame.preferredGridWidth).toBe(5);
   expect(frame.preferredGridHeight).toBe(3);
 });
@@ -1274,7 +1274,7 @@ test("decoder parses the shared canonical totality fixture from swift-tui's enco
 
   expect(records).toHaveLength(1);
   const frame = surfaceFrame(records[0]);
-  expect(frame.version).toBe(2);
+  expect(frame.version).toBe(4);
   expect(frame.sequence).toBe(99);
   expect(frame.links).toEqual([
     [
@@ -1290,8 +1290,8 @@ test("decoder parses the shared canonical totality fixture from swift-tui's enco
     "https://a.example/docs",
     "https://b.example",
   ]);
-  expect(frame.focusPresentation?.semantics).toBe("edit");
-  expect(frame.focusPresentation?.prefersTextInput).toBe(true);
+  expect(frame.focusIndicator?.semantics).toBe("edit");
+  expect(frame.focusIndicator?.prefersTextInput).toBe(true);
   expect(frame.preferredGridWidth).toBe(9);
   expect(frame.preferredGridHeight).toBe(8);
   expect(frame.accessibilityTree?.[0]?.hidden).toBe(true);
@@ -1314,7 +1314,7 @@ test("decoder parses the canonical composited-image fixture from swift-tui's enc
 
   expect(records).toHaveLength(1);
   const frame = surfaceFrame(records[0]);
-  expect(frame.version).toBe(2);
+  expect(frame.version).toBe(4);
   expect(frame.sequence).toBe(41);
   const image = frame.images?.[0];
   expect(image?.id).toMatch(/^blend:png:/);
@@ -1371,7 +1371,7 @@ test("unsafe generation stamps make a surface record visible as text", () => {
   const line =
     "\u001Esurface:" +
     JSON.stringify({
-      version: 2,
+      version: 4,
       epoch: Number.MAX_SAFE_INTEGER + 1,
       gen: 1,
       width: 2,
@@ -1386,39 +1386,62 @@ test("unsafe generation stamps make a surface record visible as text", () => {
   ]);
 });
 
-test("surface records declaring a newer version surface an error-severity issue", () => {
-  const decoder = new WebHostOutputDecoder();
-  const records = decoder.feed(
-    encoder.encode(
-      "\u001Esurface:" +
-        JSON.stringify({
-          version: SUPPORTED_HOST_WIRE_VERSION + 1,
-          width: 2,
-          height: 1,
-          styles: [null],
-          rows: [[]],
-        }) +
-        "\n",
-    ),
-  );
-
-  expect(records).toHaveLength(1);
-  const record = records[0];
-  if (record?.type !== "runtimeIssue") {
-    throw new Error(
-      `expected runtimeIssue record, got ${record?.type ?? "undefined"}`,
+test.each([1, 2, 3, SUPPORTED_HOST_WIRE_VERSION + 1])(
+  "a surface record of version %d surfaces an error-severity issue",
+  (version) => {
+    const decoder = new WebHostOutputDecoder();
+    const records = decoder.feed(
+      encoder.encode(
+        "\u001Esurface:" +
+          JSON.stringify({
+            version,
+            width: 2,
+            height: 1,
+            styles: [null],
+            rows: [[]],
+          }) +
+          "\n",
+      ),
     );
-  }
-  expect(record.issue.severity).toBe("error");
-  expect(record.issue.code).toBe("surface.unsupportedVersion");
-  expect(record.issue.message).toContain(`${SUPPORTED_HOST_WIRE_VERSION + 1}`);
-  expect(record.issue.description).toContain("@swifttui/web");
+
+    expect(records).toHaveLength(1);
+    const record = records[0];
+    if (record?.type !== "runtimeIssue") {
+      throw new Error(
+        `expected runtimeIssue record, got ${record?.type ?? "undefined"}`,
+      );
+    }
+    expect(record.issue.severity).toBe("error");
+    expect(record.issue.code).toBe("surface.unsupportedVersion");
+    expect(record.issue.message).toContain(`${version}`);
+    expect(record.issue.description).toContain("@swifttui/web");
+  },
+);
+
+test("a surface record with an unknown encoding is refused, not read as a full frame", () => {
+  const decoder = new WebHostOutputDecoder();
+  const line =
+    "\u001Esurface:" +
+    JSON.stringify({
+      version: SUPPORTED_HOST_WIRE_VERSION,
+      encoding: "other",
+      width: 2,
+      height: 1,
+      styles: [null],
+      rows: [[]],
+    }) +
+    "\n";
+
+  expect(decoder.feed(encoder.encode(line))).toEqual([
+    { type: "text", text: line },
+  ]);
+  expect(decoder.takeResyncRequest()).toEqual({ scope: "keyframe" });
 });
 
 test("malformed same-version surface records still degrade to text", () => {
   const decoder = new WebHostOutputDecoder();
   const line =
-    "\u001Esurface:" + JSON.stringify({ version: 2, width: 2 }) + "\n";
+    "\u001Esurface:" + JSON.stringify({ version: 4, width: 2 }) + "\n";
 
   expect(decoder.feed(encoder.encode(line))).toEqual([
     { type: "text", text: line },
@@ -1430,7 +1453,7 @@ test("malformed hyperlink runs degrade the record to a text diagnostic", () => {
   const line =
     "\u001Esurface:" +
     JSON.stringify({
-      version: 2,
+      version: 4,
       width: 2,
       height: 1,
       styles: [null],
@@ -1458,7 +1481,7 @@ test("grid dimensions reject malformed full and delta frames without replacing t
     for (const axis of ["width", "height"]) {
       const output = new WebHostOutputDecoder();
       const baseline = {
-        version: 2,
+        version: 4,
         epoch: 7,
         gen: 1,
         width: 1,
@@ -1473,7 +1496,7 @@ test("grid dimensions reject malformed full and delta frames without replacing t
         output.feed(encode({ ...baseline, [axis]: invalid }))[0]?.type,
       ).toBe("text");
       const delta = {
-        version: 3,
+        version: 4,
         encoding: "delta",
         epoch: 7,
         gen: 2,
@@ -1504,7 +1527,7 @@ test("zero-sized grid is structurally valid", () => {
   expect(
     output.feed(
       encoder.encode(
-        '\u001esurface:{"version":2,"width":0,"height":0,"styles":[],"rows":[]}\n',
+        '\u001esurface:{"version":4,"width":0,"height":0,"styles":[],"rows":[]}\n',
       ),
     )[0]?.type,
   ).toBe("surface");
@@ -1567,7 +1590,7 @@ test("editor wire carries directed UTF-16 ranges and validates optional selectio
     new WebHostOutputDecoder().feed(
       encoder.encode(
         `\u001esurface:${JSON.stringify({
-          version: 2,
+          version: 4,
           width: 1,
           height: 1,
           styles: [null],
@@ -1626,7 +1649,7 @@ test("accessibility state and acknowledgement survive decoding with validation",
     result: "accepted",
   };
   const frame = {
-    version: 2,
+    version: 4,
     width: 1,
     height: 1,
     styles: [null],
@@ -1706,7 +1729,7 @@ test("optional widget properties survive decoding and reject malformed known fie
     futureProperty: { ignored: true },
   };
   const frame = (properties: unknown) => ({
-    version: 2,
+    version: 4,
     width: 1,
     height: 1,
     styles: [null],
@@ -1757,7 +1780,7 @@ test("delta semantics replace widget properties and clear an absent tree", () =>
     );
   const node = { id: "field", role: "textField", rect: [0, 0, 1, 1] };
   const initial = {
-    version: 2,
+    version: 4,
     epoch: 1,
     gen: 1,
     width: 1,
@@ -1773,7 +1796,7 @@ test("delta semantics replace widget properties and clear an absent tree", () =>
   };
   expect(feed(initial).accessibilityTree?.[0]?.properties?.invalid).toBe(true);
   const delta = {
-    version: 3,
+    version: 4,
     encoding: "delta",
     epoch: 1,
     gen: 2,
@@ -1793,7 +1816,7 @@ test("delta semantics replace widget properties and clear an absent tree", () =>
 
 test("picker choices retain opaque IDs and reject malformed selection metadata", () => {
   const selection = {
-    presentation: "menu",
+    pattern: "menu",
     options: [
       { id: "a", label: "Same", isEnabled: true, rect: [1, 2, 8, 1] },
       { id: "b", label: "Same", isEnabled: false },
@@ -1804,7 +1827,7 @@ test("picker choices retain opaque IDs and reject malformed selection metadata",
     new WebHostOutputDecoder().feed(
       encoder.encode(
         `\u001esurface:${JSON.stringify({
-          version: 2,
+          version: 4,
           width: 10,
           height: 3,
           styles: [null],
@@ -1817,7 +1840,7 @@ test("picker choices retain opaque IDs and reject malformed selection metadata",
   for (const invalid of [
     null,
     {},
-    { ...selection, presentation: "unknown" },
+    { ...selection, pattern: "unknown" },
     { ...selection, options: [selection.options[0], selection.options[0]] },
     { ...selection, options: [{ id: "", label: "Empty", isEnabled: true }] },
     { ...selection, options: [{ id: "a", label: 3, isEnabled: true }] },
@@ -1842,7 +1865,7 @@ test("picker choices retain opaque IDs and reject malformed selection metadata",
 test("assistive focus requests round-trip full and delta frames with lossless generations", () => {
   const request = { generation: "18446744073709551615", target: "9:heading#2" };
   const base = {
-    version: 2,
+    version: 4,
     sequence: 1,
     width: 1,
     height: 1,
@@ -1876,7 +1899,7 @@ test("assistive focus requests round-trip full and delta frames with lossless ge
   const next = stream.feed(
     encoder.encode(
       `\u001esurface:${JSON.stringify({
-        version: 3,
+        version: 4,
         encoding: "delta",
         sequence: 2,
         width: 1,
@@ -2016,7 +2039,7 @@ test("accessibility encoder serializes each checked getter value exactly once", 
 
 test("ambiguous state records preserve the baseline and request one repair", () => {
   const full = {
-    version: 2,
+    version: 4,
     epoch: 7,
     gen: 1,
     width: 1,
@@ -2028,8 +2051,8 @@ test("ambiguous state records preserve the baseline and request one repair", () 
   const line = (value: unknown) =>
     encoder.encode(`\u001esurface:${JSON.stringify(value)}\n`);
   for (const malformed of [
-    JSON.stringify(full).replace('"version":2', '"version":2,"version":2'),
-    JSON.stringify(full).replace('"version":2', '"unknown":1e999,"version":2'),
+    JSON.stringify(full).replace('"version":4', '"version":4,"version":4'),
+    JSON.stringify(full).replace('"version":4', '"unknown":1e999,"version":4'),
     JSON.stringify({ ...full, gen: undefined }),
   ]) {
     const d = new WebHostOutputDecoder();

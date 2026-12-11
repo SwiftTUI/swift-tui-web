@@ -325,7 +325,7 @@ export class AccessibilityTreeMounter {
       const reusable =
         existing?.tagName.toLowerCase() === tag &&
         previousModel?.actionTarget === node.actionTarget &&
-        previousModel?.selection?.presentation === node.selection?.presentation;
+        previousModel?.selection?.pattern === node.selection?.pattern;
       const element = reusable ? existing : this.createElement(node, tag);
       if (!reusable) {
         if (existing) this.clearEditable(existing);
@@ -624,10 +624,7 @@ export class AccessibilityTreeMounter {
 
   private elementTag(node: HostWireAccessibilityNode): string {
     if (node.role === "link") return "a";
-    if (
-      node.selection &&
-      ["menu", "list"].includes(node.selection.presentation)
-    )
+    if (node.selection && ["menu", "list"].includes(node.selection.pattern))
       return "select";
     if (!node.actionTarget || !this.sendAction) return "div";
     if (node.role === "stepper" && !node.actions?.includes("setValue"))
@@ -708,7 +705,7 @@ export class AccessibilityTreeMounter {
   /**
    * Creates the element for `node`. An element whose node takes actions also
    * gets its listeners here, once: the element is reused while the node keeps
-   * its tag, action target and selection presentation.
+   * its tag, action target and selection pattern.
    */
   private createElement(
     node: HostWireAccessibilityNode,

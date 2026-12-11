@@ -15,7 +15,7 @@ const patterns: HostWireLineStyle["pattern"][] = [
   "curly",
 ];
 const frame: HostWireFrame = {
-  version: 2,
+  version: 4,
   width: 7,
   height: 2,
   styles: patterns.map((pattern) => ({
@@ -39,7 +39,7 @@ test("browser find crosses style and link boundaries exactly once", async ({
   page,
 }) => {
   const word: HostWireFrame = {
-    version: 2,
+    version: 4,
     width: 6,
     height: 1,
     styles: [null, { em: 1, fg: "#bb2233" }, { em: 2 }],
@@ -77,7 +77,7 @@ test("coalesced text retains a live Range through changes outside the selection"
       throw new Error("DOM selection requested Canvas");
     };
     const frame: HostWireFrame = {
-      version: 2,
+      version: 4,
       width: 16,
       height: 1,
       styles: [null],
@@ -436,7 +436,7 @@ test("the admitted maximum grid completes with bounded text ownership and releas
     };
     const start = performance.now();
     window.domFidelity.paint({
-      version: 2,
+      version: 4,
       width: 1024,
       height: 64,
       styles: [null, { em: 1 }, { em: 2 }, { em: 3 }],

@@ -104,7 +104,7 @@ test("oversized websocket envelopes are refused before conversion and recover on
       .filter((value) => value.includes("resync:")),
   ).toEqual(['\u001Eresync:{"scope":"keyframe"}\n']);
   socket.message(
-    '\u001Esurface:{"version":2,"width":1,"height":1,"styles":[null],"rows":[[]]}\n',
+    '\u001Esurface:{"version":4,"width":1,"height":1,"styles":[null],"rows":[[]]}\n',
   );
   await Bun.sleep(0);
   expect(frames).toHaveLength(1);
@@ -236,9 +236,9 @@ test("bridge decodes websocket output and sends queued input when the socket ope
 
   socket.message(
     encoder.encode(
-      '\u001Esurface:{"version":3,"encoding":"delta","width":2,"height":1,' +
+      '\u001Esurface:{"version":4,"encoding":"delta","width":2,"height":1,' +
         '"styles":[null],"deltaRows":[[0,[]]]}\n' +
-        '\u001Esurface:{"version":2,"width":2,"height":1,"styles":[null],"rows":[[]],' +
+        '\u001Esurface:{"version":4,"width":2,"height":1,"styles":[null],"rows":[[]],' +
         '"accessibilityTree":[{"id":"root","rect":[0,0,2,1],"role":"group"}]}\n' +
         '\u001Eclipboard:{"text":"copied text"}\n' +
         '\u001EruntimeIssue:{"severity":"warning","code":"toolbar.unhostedItems",' +
@@ -253,7 +253,7 @@ test("bridge decodes websocket output and sends queued input when the socket ope
 
   expect(frames).toHaveLength(1);
   expect(frames[0]).toMatchObject({
-    version: 2,
+    version: 4,
     width: 2,
     accessibilityTree: [{ id: "root", role: "group" }],
   });
@@ -296,7 +296,7 @@ test("bridge buffers output until a runtime binds a sink", async () => {
 
   socket.message(
     encoder.encode(
-      '\u001Esurface:{"version":1,"width":3,"height":1,"styles":[null],"rows":[[]]}\n',
+      '\u001Esurface:{"version":4,"width":3,"height":1,"styles":[null],"rows":[[]]}\n',
     ),
   );
   await Bun.sleep(0);
@@ -307,7 +307,7 @@ test("bridge buffers output until a runtime binds a sink", async () => {
 
   expect(frames).toEqual([
     {
-      version: 1,
+      version: 4,
       width: 3,
       height: 1,
       styles: [null],
@@ -334,7 +334,7 @@ test("bridge dedupes keyframe requests until a stamped baseline recovers", async
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 29,
           gen: 2,
@@ -358,7 +358,7 @@ test("bridge dedupes keyframe requests until a stamped baseline recovers", async
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 29,
           gen: 2,
@@ -383,7 +383,7 @@ test("bridge dedupes keyframe requests until a stamped baseline recovers", async
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 29,
           gen: 3,
           width: 2,
@@ -394,7 +394,7 @@ test("bridge dedupes keyframe requests until a stamped baseline recovers", async
         "\n" +
         "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 29,
           gen: 4,
@@ -426,7 +426,7 @@ test("bridge dedupes keyframe requests until a stamped baseline recovers", async
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 29,
           gen: 6,
@@ -464,7 +464,7 @@ test("websocket bridge sends coalesced image recovery and suppresses repeats unt
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 70,
           gen: 1,
           width: 2,
@@ -488,7 +488,7 @@ test("websocket bridge sends coalesced image recovery and suppresses repeats unt
     encoder.encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 70,
           gen: 2,
           width: 2,
@@ -657,7 +657,7 @@ test("abnormal close reconnects with the handshake ahead of queued input", async
   // Output from the new connection flows into the bound sink.
   sockets[1]!.message(
     encoder.encode(
-      'surface:{"version":1,"width":3,"height":1,"styles":[null],"rows":[[]]}\n',
+      'surface:{"version":4,"width":3,"height":1,"styles":[null],"rows":[[]]}\n',
     ),
   );
   await Bun.sleep(0);
@@ -761,7 +761,7 @@ function payloadMissThenRepairChunk(epoch: number): string {
   return (
     "\u001Esurface:" +
     JSON.stringify({
-      version: 2,
+      version: 4,
       epoch,
       gen: 1,
       width: 2,
@@ -773,7 +773,7 @@ function payloadMissThenRepairChunk(epoch: number): string {
     "\n" +
     "\u001Esurface:" +
     JSON.stringify({
-      version: 2,
+      version: 4,
       epoch,
       gen: 2,
       width: 2,
@@ -812,7 +812,7 @@ test("delayed Blob conversion preserves wire order and cannot cross reconnect or
   });
   const record = (revision: number) =>
     encoder.encode(
-      `\u001Esurface:${JSON.stringify({ version: 2, width: 1, height: 1, styles: [null], rows: [[]], geometryRevision: revision })}\n`,
+      `\u001Esurface:${JSON.stringify({ version: 4, width: 1, height: 1, styles: [null], rows: [[]], geometryRevision: revision })}\n`,
     );
   let release!: (bytes: ArrayBuffer) => void;
   const delayed = new Blob([record(1)]);

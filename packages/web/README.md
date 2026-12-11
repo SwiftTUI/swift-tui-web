@@ -73,13 +73,13 @@ for supported controls and rejection results.
 
 ### Widget property extension
 
-Current source accepts optional `HostWireAccessibilityNode.properties` on v2
-keyframes and v3 deltas. `HostWireAccessibilityProperties` carries widget state,
+Current source accepts optional `HostWireAccessibilityNode.properties` on full
+frames and deltas. `HostWireAccessibilityProperties` carries widget state,
 validation descriptions, language, ordinary source text, authored paragraph/code/quotation text,
 heading/tree levels, collection/table indexes and relationships. Canvas and DOM
 use one adapter. Missing properties clear prior attributes on retained elements;
 unknown optional object keys are ignored, while malformed known fields reject
-the frame. Older producers, including 0.15.1, remain valid without the object.
+the frame. A producer can omit the object.
 Older adapters ignore the extension, so rich semantics require matching updated
 producer and adapter sources, as paired framework and browser 0.20.1 provide.
 
@@ -604,7 +604,7 @@ deferred.
   click opens an `http(s)` target in a new tab. The `onOpenHyperlink` runtime
   option can open the target instead. A pointer cursor identifies linked
   cells. Accessibility nodes that the app marks `hidden` do not enter the ARIA
-  tree. The runtime exposes the frame `focusPresentation` and
+  tree. The runtime exposes the frame `focusIndicator` and
   `preferredGridSize` values to hosts.
 
 ## Developing this package

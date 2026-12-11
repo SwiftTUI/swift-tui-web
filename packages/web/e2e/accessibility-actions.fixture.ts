@@ -72,7 +72,7 @@ const api = {
     bridge.stdout.write(
       new TextEncoder().encode(
         `\u001esurface:${JSON.stringify({
-          version: 2,
+          version: 4,
           epoch,
           gen: epoch === undefined ? undefined : sequence + 1,
           width: 40,

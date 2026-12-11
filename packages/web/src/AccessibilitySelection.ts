@@ -27,7 +27,7 @@ export function presentSelection(
   const nativeSelect = element instanceof HTMLSelectElement;
   if (nativeSelect) {
     element.size =
-      selection.presentation === "menu"
+      selection.pattern === "menu"
         ? 1
         : Math.max(2, Math.min(8, selection.options.length));
     element.disabled = !enabled;
@@ -42,7 +42,7 @@ export function presentSelection(
     element.setAttribute("role", "radiogroup");
     element.setAttribute(
       "aria-orientation",
-      selection.presentation === "segmented" ? "horizontal" : "vertical",
+      selection.pattern === "segmented" ? "horizontal" : "vertical",
     );
     element.tabIndex = -1;
   }
@@ -69,7 +69,7 @@ export function presentSelection(
       radio.disabled = !enabled || !option.isEnabled;
       if (synchronizeValue) radio.checked = selected === option.id;
       radio.style.position = "absolute";
-      const horizontal = selection.presentation === "segmented";
+      const horizontal = selection.pattern === "segmented";
       radio.style.left = horizontal
         ? `${(index * 100) / selection.options.length}%`
         : "0";

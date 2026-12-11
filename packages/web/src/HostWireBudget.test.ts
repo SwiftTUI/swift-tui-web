@@ -10,7 +10,7 @@ import { WebHostOutputDecoder } from "./HostWireTransport.ts";
 const encoder = new TextEncoder();
 const prefix = "\u001esurface:";
 const base = () => ({
-  version: 2,
+  version: 4,
   epoch: 7,
   gen: 1,
   width: 1,
@@ -88,7 +88,7 @@ for (const entry of fixture.cases) {
       case "deltaRow":
         delete frame.rows;
         Object.assign(frame, {
-          version: 3,
+          version: 4,
           encoding: "delta",
           gen: 2,
           baselineGen: 1,
@@ -170,7 +170,7 @@ test("style append and invalid deltas cannot grow or replace the retained baseli
     encoder.encode(wire({ ...base(), styles: Array(1024).fill(null) })),
   );
   const delta = {
-    version: 3,
+    version: 4,
     encoding: "delta",
     epoch: 7,
     gen: 2,

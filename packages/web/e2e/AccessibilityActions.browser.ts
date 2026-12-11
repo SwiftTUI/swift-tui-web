@@ -639,13 +639,8 @@ for (const renderer of ["canvas", "dom"]) {
 }
 
 for (const renderer of ["canvas", "dom"]) {
-  for (const presentation of [
-    "menu",
-    "list",
-    "radioGroup",
-    "segmented",
-  ] as const) {
-    test(`${renderer} ${presentation} picker keeps typed choices and native focus`, async ({
+  for (const pattern of ["menu", "list", "radioGroup", "segmented"] as const) {
+    test(`${renderer} ${pattern} picker keeps typed choices and native focus`, async ({
       page,
     }) => {
       await page.goto(`/health?renderer=${renderer}`);
@@ -663,7 +658,7 @@ for (const renderer of ["canvas", "dom"]) {
         actions: ["focus", "setValue"],
         value: { type: "text", value: "one" },
         selection: {
-          presentation,
+          pattern,
           options: [
             { id: "one", label: "One", isEnabled: true },
             { id: "two", label: "Two", isEnabled: true },
@@ -675,11 +670,10 @@ for (const renderer of ["canvas", "dom"]) {
         picker,
         { ...nodes[0], id: "after", rect: [0, 7, 10, 1] },
       ]);
-      const radio =
-        presentation === "radioGroup" || presentation === "segmented";
+      const radio = pattern === "radioGroup" || pattern === "segmented";
       const control = radio
         ? page.getByRole("radio", { name: "Two", exact: true })
-        : page.getByRole(presentation === "menu" ? "combobox" : "listbox", {
+        : page.getByRole(pattern === "menu" ? "combobox" : "listbox", {
             name: "Mode",
           });
       if (radio) {
@@ -748,8 +742,8 @@ for (const renderer of ["canvas", "dom"]) {
 }
 
 for (const renderer of ["canvas", "dom"]) {
-  for (const presentation of ["radioGroup", "segmented"] as const) {
-    test(`${renderer} ${presentation} options use placed bounds and own pointer activation`, async ({
+  for (const pattern of ["radioGroup", "segmented"] as const) {
+    test(`${renderer} ${pattern} options use placed bounds and own pointer activation`, async ({
       page,
     }) => {
       await page.goto(`/health?renderer=${renderer}`);
@@ -768,7 +762,7 @@ for (const renderer of ["canvas", "dom"]) {
         actions: ["focus", "setValue"],
         value: { type: "text", value: "first" },
         selection: {
-          presentation,
+          pattern,
           options: [
             {
               id: "first",
@@ -780,8 +774,7 @@ for (const renderer of ["canvas", "dom"]) {
               id: "second",
               label: "Second",
               isEnabled: true,
-              rect:
-                presentation === "radioGroup" ? [6, 5, 20, 1] : [11, 4, 15, 1],
+              rect: pattern === "radioGroup" ? [6, 5, 20, 1] : [11, 4, 15, 1],
             },
             {
               id: "disabled",
@@ -1037,7 +1030,7 @@ for (const renderer of ["canvas", "dom"]) {
         actions: ["focus", "setValue"],
         value: { type: "text", value: "first" },
         selection: {
-          presentation: "menu",
+          pattern: "menu",
           options: [
             { id: "first", label: "First", isEnabled: true },
             { id: "second", label: "Second", isEnabled: true },

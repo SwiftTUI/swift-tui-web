@@ -488,7 +488,7 @@ function image(overrides: Partial<HostWireImage> = {}): HostWireImage {
 
 function imageFrame(...images: HostWireImage[]): HostWireFrame {
   return {
-    version: 2,
+    version: 4,
     width: 4,
     height: 2,
     styles: [null],

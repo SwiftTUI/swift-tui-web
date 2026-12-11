@@ -710,7 +710,7 @@ function metricsFor(rows: number): SurfaceMetrics {
 
 function makeFrame(overrides: Partial<HostWireFrame>): HostWireFrame {
   return {
-    version: 2,
+    version: 4,
     width: 8,
     height: overrides.rows?.length ?? 2,
     styles: [],

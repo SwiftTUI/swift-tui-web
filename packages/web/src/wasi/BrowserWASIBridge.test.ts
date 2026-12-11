@@ -175,7 +175,7 @@ test("bridge consumes a delta without a baseline as a silent no-op", () => {
 
   bridge.stdout.write(
     new TextEncoder().encode(
-      '\u001Esurface:{"version":3,"encoding":"delta","width":2,"height":1,' +
+      '\u001Esurface:{"version":4,"encoding":"delta","width":2,"height":1,' +
         '"styles":[null],"deltaRows":[[0,[]]]}\n',
     ),
   );
@@ -212,7 +212,7 @@ test("bridge dedupes keyframe resync while a stamped dimension repair is outstan
     new TextEncoder().encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 41,
           gen: 1,
           width: 2,
@@ -223,7 +223,7 @@ test("bridge dedupes keyframe resync while a stamped dimension repair is outstan
         "\n" +
         "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 41,
           gen: 2,
@@ -246,7 +246,7 @@ test("bridge dedupes keyframe resync while a stamped dimension repair is outstan
     new TextEncoder().encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 41,
           gen: 2,
@@ -266,7 +266,7 @@ test("bridge dedupes keyframe resync while a stamped dimension repair is outstan
     new TextEncoder().encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 41,
           gen: 2,
@@ -286,7 +286,7 @@ test("bridge dedupes keyframe resync while a stamped dimension repair is outstan
     new TextEncoder().encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 2,
+          version: 4,
           epoch: 41,
           gen: 3,
           width: 3,
@@ -297,7 +297,7 @@ test("bridge dedupes keyframe resync while a stamped dimension repair is outstan
         "\n" +
         "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 41,
           gen: 4,
@@ -322,7 +322,7 @@ test("bridge dedupes keyframe resync while a stamped dimension repair is outstan
     new TextEncoder().encode(
       "\u001Esurface:" +
         JSON.stringify({
-          version: 3,
+          version: 4,
           encoding: "delta",
           epoch: 41,
           gen: 6,

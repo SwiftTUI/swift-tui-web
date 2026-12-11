@@ -14,6 +14,8 @@ import { readFileSync } from "node:fs";
  * `ForEach(["Same", "Same"], id: \.self) { Text($0) }`. Both duplicates carry
  * the same occurrence-free `id`; the buttons carry distinct `actionTarget`s.
  * The file holds `# <scene>: <step>` lines, each followed by its record.
+ * The records carry wire version 4: their version number and the name of the
+ * focus indicator were rewritten, and nothing else.
  */
 export function duplicateAccessibilityFrames(): Map<string, string> {
   const text = readFileSync(
