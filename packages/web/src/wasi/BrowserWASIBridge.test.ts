@@ -50,7 +50,7 @@ test("bridge seeds initial render style and emits runtime style updates", async 
     encodeWebHostTerminalRenderStyleBase64(style),
   );
   expect(bridge.environment.SWIFTTUI_TRANSPORT).toBe("surface");
-  expect(bridge.environment.SWIFTTUI_SURFACE_DELTA).toBe("1");
+  expect(bridge.environment.SWIFTTUI_HOST_WIRE_DELTA).toBe("1");
 
   bridge.updateRenderStyle(style);
   const input = await bridge.stdin.read();
@@ -86,11 +86,11 @@ test("bridge allows callers to disable surface delta support", () => {
     columns: 80,
     rows: 24,
     environment: {
-      SWIFTTUI_SURFACE_DELTA: "0",
+      SWIFTTUI_HOST_WIRE_DELTA: "0",
     },
   });
 
-  expect(bridge.environment.SWIFTTUI_SURFACE_DELTA).toBe("0");
+  expect(bridge.environment.SWIFTTUI_HOST_WIRE_DELTA).toBe("0");
 });
 
 test("bridge resize updates environment, emits control input, and notifies listeners", async () => {
