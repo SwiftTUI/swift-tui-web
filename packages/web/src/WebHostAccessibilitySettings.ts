@@ -1,7 +1,7 @@
 import type { WebHostAccessibilityPreferences } from "./WebHostTerminalStyle.ts";
 
 const storageKey = "swifttui.accessibility.preferences.v1";
-const profiles = [
+const palettes = [
   "standard",
   "monochrome",
   "protanopia",
@@ -29,9 +29,9 @@ export function readWebHostAccessibilityPreferences(): WebHostAccessibilityPrefe
     const contrast = (value as Record<string, unknown>).contrast;
     if (contrast === "standard" || contrast === "increased")
       result.contrast = contrast;
-    const profile = (value as Record<string, unknown>).colorProfile;
-    if (profiles.some((candidate) => candidate === profile))
-      result.colorProfile = profile as (typeof profiles)[number];
+    const palette = (value as Record<string, unknown>).accessibilityPalette;
+    if (palettes.some((candidate) => candidate === palette))
+      result.accessibilityPalette = palette as (typeof palettes)[number];
     return result;
   } catch {
     return {};
@@ -84,7 +84,7 @@ export function createWebHostAccessibilitySettings(
       ["auto", "on", "off"],
     ],
     ["reduceTransparency", "Reduce transparency", ["auto", "on", "off"]],
-    ["colorProfile", "Color profile", ["auto", ...profiles]],
+    ["accessibilityPalette", "Palette", ["auto", ...palettes]],
   ];
   const read = (): WebHostAccessibilityPreferences => {
     const result: WebHostAccessibilityPreferences = {};
@@ -95,9 +95,9 @@ export function createWebHostAccessibilitySettings(
     const contrast = selectors.get("contrast")?.value ?? "auto";
     result.contrast =
       contrast === "auto" ? undefined : (contrast as "standard" | "increased");
-    const profile = selectors.get("colorProfile")?.value ?? "auto";
-    result.colorProfile =
-      profile === "auto" ? undefined : (profile as (typeof profiles)[number]);
+    const palette = selectors.get("accessibilityPalette")?.value ?? "auto";
+    result.accessibilityPalette =
+      palette === "auto" ? undefined : (palette as (typeof palettes)[number]);
     return result;
   };
   const commit = () => {

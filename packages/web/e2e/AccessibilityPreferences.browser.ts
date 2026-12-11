@@ -35,14 +35,14 @@ for (const renderer of ["canvas", "dom"]) {
       .getByRole("combobox", { name: "Reduce transparency", exact: true })
       .selectOption("on");
     await page
-      .getByRole("combobox", { name: "Color profile", exact: true })
+      .getByRole("combobox", { name: "Palette", exact: true })
       .selectOption("monochrome");
     const expected = {
       reduceMotion: "false",
       contrast: "increased",
       differentiateWithoutColor: "true",
       reduceTransparency: "true",
-      colorProfile: "monochrome",
+      accessibilityPalette: "monochrome",
     };
     await expect
       .poll(() =>

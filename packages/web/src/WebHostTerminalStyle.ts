@@ -1,4 +1,4 @@
-export type WebHostAccessibilityColorProfile =
+export type WebHostAccessibilityPalette =
   | "standard"
   | "monochrome"
   | "protanopia"
@@ -10,7 +10,7 @@ export interface WebHostAccessibilityPreferences {
   contrast?: "standard" | "increased";
   differentiateWithoutColor?: boolean;
   reduceTransparency?: boolean;
-  colorProfile?: WebHostAccessibilityColorProfile;
+  accessibilityPalette?: WebHostAccessibilityPalette;
 }
 
 export type WebHostTerminalCursorStyle = "block" | "bar" | "underline";
@@ -99,7 +99,7 @@ export interface WebHostTerminalRenderStyle {
   contrast?: "standard" | "increased";
   differentiateWithoutColor?: "true" | "false";
   reduceTransparency?: "true" | "false";
-  colorProfile?: WebHostAccessibilityColorProfile;
+  accessibilityPalette?: WebHostAccessibilityPalette;
   appearance: WebHostTerminalAppearance;
   theme?: WebHostTerminalTheme;
 }
@@ -182,9 +182,9 @@ export function normalizeWebHostTerminalStyle(
     ...(style.reduceTransparency === undefined
       ? {}
       : { reduceTransparency: style.reduceTransparency }),
-    ...(style.colorProfile === undefined
+    ...(style.accessibilityPalette === undefined
       ? {}
-      : { colorProfile: style.colorProfile }),
+      : { accessibilityPalette: style.accessibilityPalette }),
     palette,
     theme,
   };
@@ -226,7 +226,7 @@ export function resolveWebHostAccessibilityPreferences(
     reduceTransparency:
       style.reduceTransparency ??
       media("(prefers-reduced-transparency: reduce)"),
-    colorProfile: style.colorProfile,
+    accessibilityPalette: style.accessibilityPalette,
   };
 }
 
@@ -259,9 +259,9 @@ export function resolveWebHostTerminalRenderStyle(
             ? ("true" as const)
             : ("false" as const),
         }),
-    ...(preferences.colorProfile === undefined
+    ...(preferences.accessibilityPalette === undefined
       ? {}
-      : { colorProfile: preferences.colorProfile }),
+      : { accessibilityPalette: preferences.accessibilityPalette }),
     appearance: {
       foregroundColor: normalized.theme.foreground,
       backgroundColor: normalized.theme.background,
