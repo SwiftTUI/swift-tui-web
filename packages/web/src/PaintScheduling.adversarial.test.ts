@@ -1,17 +1,12 @@
 import { expect, test } from "bun:test";
+import type { HostWireFrame, HostWireImage } from "./HostWireTransport.ts";
 import { ManualAnimationFrameScheduler } from "./ManualAnimationFrameScheduler.ts";
 import {
   type SurfacePaintRequest,
   SurfacePaintScheduler,
 } from "./SurfacePaintScheduler.ts";
-import type {
-  WebHostSurfaceFrame,
-  WebHostSurfaceImage,
-} from "./WebHostSurfaceTransport.ts";
 
-const frame = (
-  overrides: Partial<WebHostSurfaceFrame> = {},
-): WebHostSurfaceFrame => ({
+const frame = (overrides: Partial<HostWireFrame> = {}): HostWireFrame => ({
   version: 2,
   epoch: 1,
   width: 4,
@@ -25,7 +20,7 @@ const damage = (start: number, end: number) => ({
   requiresFullTextRepaint: false,
   requiresFullGraphicsReplay: false,
 });
-const image = (id: string, dataBase64?: string): WebHostSurfaceImage => ({
+const image = (id: string, dataBase64?: string): HostWireImage => ({
   id,
   format: "png",
   bounds: [0, 0, 1, 1],

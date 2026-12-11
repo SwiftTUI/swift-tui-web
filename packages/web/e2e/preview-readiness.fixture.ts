@@ -1,9 +1,9 @@
 import {
   BrowserWASIBridge,
+  type HostWireCell,
+  type HostWireFrame,
+  type HostWireImage,
   WebHostSceneRuntime,
-  type WebHostSurfaceCell,
-  type WebHostSurfaceFrame,
-  type WebHostSurfaceImage,
 } from "../dist/index.js";
 
 interface ResizeObservation {
@@ -198,13 +198,13 @@ function publishFrame(
   const latestResize = resizeRecords.at(-1);
   const width = Math.max(40, latestResize?.columns ?? 40);
   const height = Math.max(14, latestResize?.rows ?? 14);
-  const rows: WebHostSurfaceCell[][] = Array.from({ length: height }, () => []);
+  const rows: HostWireCell[][] = Array.from({ length: height }, () => []);
   rows[0] = row(activeTab === 0 ? "[Alpha]   Beta" : " Alpha   [Beta]", 1);
   rows[2] = row(`${tabName()} counter: ${counters[activeTab]}`);
   rows[3] = row("Press x to increase; o raises image opacity");
   rows[9] = row(`Scrollable list offset: ${scrollOffsetY}`);
 
-  const image: WebHostSurfaceImage = {
+  const image: HostWireImage = {
     id: imageID,
     format: "png",
     bounds: [24, 4, 6, 4],
@@ -220,7 +220,7 @@ function publishFrame(
     activeTab === 0 ? "root/panel-alpha" : "root/panel-beta";
   const inactivePanelID =
     activeTab === 0 ? "root/panel-beta" : "root/panel-alpha";
-  const frame: WebHostSurfaceFrame = {
+  const frame: HostWireFrame = {
     version: 2,
     epoch: 1,
     gen: generation,
@@ -321,7 +321,7 @@ function publishFrame(
   bridge.stdout.write(`${recordPrefix}surface:${JSON.stringify(frame)}\n`);
 }
 
-function row(text: string, styleIndex = 0): WebHostSurfaceCell[] {
+function row(text: string, styleIndex = 0): HostWireCell[] {
   return [[0, text, Array.from(text).length, styleIndex]];
 }
 

@@ -1,5 +1,4 @@
 import { fitsUTF8, HOST_WIRE_MAX_RECORD_BYTES } from "./HostWireBudget.ts";
-import type { WebHostSceneBridge } from "./WebHostSceneRuntime.ts";
 import {
   encodeCapabilitiesControlMessage,
   encodePointerCapabilitiesControlMessage,
@@ -9,7 +8,8 @@ import {
   WebHostOutputDecoder,
   type WebHostOutputRecord,
   type WebHostOutputSink,
-} from "./WebHostSurfaceTransport.ts";
+} from "./HostWireTransport.ts";
+import type { WebHostSceneBridge } from "./WebHostSceneRuntime.ts";
 import type { WebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
 export interface WebSocketSceneBridgeOptions {

@@ -73,8 +73,8 @@ for supported controls and rejection results.
 
 ### Widget property extension
 
-Current source accepts optional `WebHostAccessibilityNode.properties` on v2
-keyframes and v3 deltas. `WebHostAccessibilityProperties` carries widget state,
+Current source accepts optional `HostWireAccessibilityNode.properties` on v2
+keyframes and v3 deltas. `HostWireAccessibilityProperties` carries widget state,
 validation descriptions, language, ordinary source text, authored paragraph/code/quotation text,
 heading/tree levels, collection/table indexes and relationships. Canvas and DOM
 use one adapter. Missing properties clear prior attributes on retained elements;
@@ -557,13 +557,13 @@ clock.tick(); // paints them, once
 
 ## Surface transport
 
-This package uses SwiftTUI's `web-surface` WASI transport. The Swift runner
+This package uses SwiftTUI's host wire transport for WASI. The Swift runner
 emits structured raster-surface records on stdout, and the browser host draws
 them with the configured renderer (canvas rects/text or DOM elements). It does
 not load a terminal emulator and does not depend on `ghostty-web` or
 `ghostty-vt.wasm`.
 
-`web-surface` is the default `SwiftTUIWASI` browser transport. WebHost still
+The host wire is the default `SwiftTUIWASI` browser transport. WebHost still
 sets `SWIFTTUI_TRANSPORT=surface` explicitly so generated app environments are
 self-describing.
 

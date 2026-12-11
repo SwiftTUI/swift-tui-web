@@ -6,8 +6,8 @@ export type NormalizedFocusSemantics =
 
 export type NormalizedAccessibilityPoliteness = "off" | "polite" | "assertive";
 
-export type NormalizedSurfaceImageFormat = "png" | "jpeg" | "gif";
-export type NormalizedSurfaceScalingMode = "stretch" | "fit" | "fill";
+export type NormalizedHostWireImageFormat = "png" | "jpeg" | "gif";
+export type NormalizedHostWireScalingMode = "stretch" | "fit" | "fill";
 
 export function normalizeSemantics(value: string): NormalizedFocusSemantics {
   switch (value) {
@@ -49,7 +49,7 @@ export function normalizeLiveRegion(
 
 export function normalizeScalingMode(
   value: string,
-): NormalizedSurfaceScalingMode {
+): NormalizedHostWireScalingMode {
   switch (value) {
     case "stretch":
     case "fit":
@@ -62,6 +62,6 @@ export function normalizeScalingMode(
 
 export function isSupportedImageFormat(
   value: string,
-): value is NormalizedSurfaceImageFormat {
+): value is NormalizedHostWireImageFormat {
   return value === "png" || value === "jpeg" || value === "gif";
 }

@@ -1,10 +1,10 @@
 import {
   BrowserWASIBridge,
   DomSurfacePainter,
+  type HostWireFrame,
   normalizeWebHostTerminalStyle,
   type SurfaceMetrics,
   WebHostSceneRuntime,
-  type WebHostSurfaceFrame,
 } from "../dist/index.js";
 import { CanvasSurfacePainter } from "../src/CanvasSurfacePainter.ts";
 
@@ -27,7 +27,7 @@ const runtime = new WebHostSceneRuntime({
 });
 await runtime.mount();
 runtime.setVisible(true);
-const frame: WebHostSurfaceFrame = {
+const frame: HostWireFrame = {
   version: 2,
   width: 60,
   height: 10,
@@ -175,7 +175,7 @@ const api = {
       cellHeight: 22,
       style: normalizeWebHostTerminalStyle({}),
     };
-    const f: WebHostSurfaceFrame = {
+    const f: HostWireFrame = {
       version: 2,
       width: 12,
       height: 1,
@@ -332,7 +332,7 @@ const api = {
     canvas.height = Math.ceil(height * devicePixelRatio);
     dom.style.width = `${width * texts.length}px`;
     dom.style.height = `${height}px`;
-    const f: WebHostSurfaceFrame = {
+    const f: HostWireFrame = {
       version: 2,
       width: texts.length,
       height: 1,

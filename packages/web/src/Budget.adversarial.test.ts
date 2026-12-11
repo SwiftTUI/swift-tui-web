@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import {
+  fitsHostWireBudget,
   fitsStyleContent,
-  fitsSurfaceBudget,
   fitsUTF8,
   fitsWireGrid,
 } from "./HostWireBudget.ts";
 import { admitsWireJSON } from "./HostWireJSON.ts";
 
-type BudgetFrame = Parameters<typeof fitsSurfaceBudget>[0];
+type BudgetFrame = Parameters<typeof fitsHostWireBudget>[0];
 const frame = (overrides: Partial<BudgetFrame> = {}): BudgetFrame => ({
   width: 4,
   height: 2,
@@ -61,13 +61,13 @@ for (let id = 91; id <= 110; id++) {
         ).toBe(true);
         break;
       case 99:
-        expect(fitsSurfaceBudget(frame({ rows: [[[0, "a", 1, 0]]] }))).toBe(
+        expect(fitsHostWireBudget(frame({ rows: [[[0, "a", 1, 0]]] }))).toBe(
           true,
         );
         break;
       case 100:
         expect(
-          fitsSurfaceBudget(
+          fitsHostWireBudget(
             frame({
               rows: [
                 [
@@ -80,28 +80,30 @@ for (let id = 91; id <= 110; id++) {
         ).toBe(false);
         break;
       case 101:
-        expect(fitsSurfaceBudget(frame({ rows: [[[2, "界", 2, 0]]] }))).toBe(
+        expect(fitsHostWireBudget(frame({ rows: [[[2, "界", 2, 0]]] }))).toBe(
           true,
         );
         break;
       case 102:
-        expect(fitsSurfaceBudget(frame({ rows: [[[3, "界", 2, 0]]] }))).toBe(
+        expect(fitsHostWireBudget(frame({ rows: [[[3, "界", 2, 0]]] }))).toBe(
           false,
         );
         break;
       case 103:
-        expect(fitsSurfaceBudget(frame({ rows: [[[0, "a", 1, 1]]] }))).toBe(
+        expect(fitsHostWireBudget(frame({ rows: [[[0, "a", 1, 1]]] }))).toBe(
           false,
         );
         break;
       case 104:
         expect(
-          fitsSurfaceBudget(frame({ stylesBase: 2, rows: [[[0, "a", 1, 2]]] })),
+          fitsHostWireBudget(
+            frame({ stylesBase: 2, rows: [[[0, "a", 1, 2]]] }),
+          ),
         ).toBe(true);
         break;
       case 105:
         expect(
-          fitsSurfaceBudget(
+          fitsHostWireBudget(
             frame({
               deltaRows: [
                 [0, []],
@@ -114,7 +116,7 @@ for (let id = 91; id <= 110; id++) {
       case 106:
       case 107:
         expect(
-          fitsSurfaceBudget(
+          fitsHostWireBudget(
             frame({
               paragraphs: [
                 { id: "first", rect: [0, 0, 2, 1] },
@@ -126,14 +128,14 @@ for (let id = 91; id <= 110; id++) {
         break;
       case 108:
         expect(
-          fitsSurfaceBudget(
+          fitsHostWireBudget(
             frame({ paragraphs: [{ id: "one", rect: [3, 0, 2, 1] }] }),
           ),
         ).toBe(false);
         break;
       case 109:
         expect(
-          fitsSurfaceBudget(
+          fitsHostWireBudget(
             frame({
               links: [
                 [
@@ -151,7 +153,7 @@ for (let id = 91; id <= 110; id++) {
         break;
       case 110:
         expect(
-          fitsSurfaceBudget(
+          fitsHostWireBudget(
             frame({
               damage: {
                 textRows: [

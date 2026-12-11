@@ -3,7 +3,7 @@ import {
   encodeMouseInputMessage,
   encodePasteInputMessage,
   type WebHostKeyInput,
-} from "./WebHostSurfaceTransport.ts";
+} from "./HostWireTransport.ts";
 
 /** A resolved cell-grid location (fractional cell coordinates). */
 export interface CellLocation {
@@ -54,7 +54,7 @@ interface WheelTravel {
 const noWheelTravel: WheelTravel = { travel: 0, unitsPerCell: 1 };
 
 /**
- * Encodes DOM keyboard/pointer/wheel/paste events into the `web-surface` wire
+ * Encodes DOM keyboard/pointer/wheel/paste events into the host wire
  * messages the SwiftTUI host consumes. This collaborator owns the translation
  * from browser event vocabulary (key names, button indices, wheel deltas,
  * modifier flags) to the transport's message vocabulary; it produces raw byte

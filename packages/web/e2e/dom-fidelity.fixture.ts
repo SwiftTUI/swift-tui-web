@@ -1,8 +1,8 @@
 import {
   DomSurfacePainter,
+  type HostWireDamage,
+  type HostWireFrame,
   normalizeWebHostTerminalStyle,
-  type WebHostSurfaceDamage,
-  type WebHostSurfaceFrame,
 } from "../dist/index.js";
 import { CanvasSurfacePainter } from "../src/CanvasSurfacePainter.ts";
 
@@ -29,7 +29,7 @@ const painter = new DomSurfacePainter({
   },
 });
 painter.attach(host);
-let current: WebHostSurfaceFrame | undefined;
+let current: HostWireFrame | undefined;
 let savedImages: HTMLImageElement[] = [];
 let savedLoads: ((event: Event) => unknown)[] = [];
 let rowMutations = 0;
@@ -37,7 +37,7 @@ let rowObserver: MutationObserver | undefined;
 let comparisonCanvas: HTMLCanvasElement | undefined;
 let comparisonPainter: CanvasSurfacePainter | undefined;
 const api = {
-  paint(frame: WebHostSurfaceFrame, damage?: WebHostSurfaceDamage) {
+  paint(frame: HostWireFrame, damage?: HostWireDamage) {
     current = frame;
     painter.paint(
       {
@@ -54,7 +54,7 @@ const api = {
   refresh() {
     if (current) api.paint(current);
   },
-  compareImage(frame: WebHostSurfaceFrame) {
+  compareImage(frame: HostWireFrame) {
     api.paint(frame);
     comparisonCanvas = document.createElement("canvas");
     comparisonCanvas.width = 400;

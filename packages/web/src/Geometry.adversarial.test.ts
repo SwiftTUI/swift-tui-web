@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { DomCellMeasurement } from "./DomCellMetrics.ts";
 import { type DomContentBox, makeDomGeometry } from "./DomGeometry.ts";
+import type { HostWireScrollRegion } from "./HostWireTransport.ts";
 import {
   cellLocationForEvent,
   linkTargetAt,
@@ -8,7 +9,6 @@ import {
   rawCellLocationForEvent,
   wheelTargetCanScroll,
 } from "./PointerGeometry.ts";
-import type { WebHostScrollRegion } from "./WebHostSurfaceTransport.ts";
 
 const baseCells: DomCellMeasurement = {
   width: 8,
@@ -121,7 +121,7 @@ const event = (clientX: number, clientY: number) =>
 const region = (
   offset: [number, number],
   content: [number, number] = [8, 8],
-): WebHostScrollRegion => ({
+): HostWireScrollRegion => ({
   id: "fixture-scroll",
   rect: [0, 0, 4, 2],
   offset,

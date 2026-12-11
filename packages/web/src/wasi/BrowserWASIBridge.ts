@@ -5,7 +5,7 @@ import {
   encodeResyncControlMessage,
   WebHostOutputDecoder,
   type WebHostOutputSink,
-} from "../WebHostSurfaceTransport.ts";
+} from "../HostWireTransport.ts";
 import {
   encodeWebHostTerminalRenderStyleBase64,
   type WebHostTerminalStyle,

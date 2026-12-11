@@ -3,10 +3,10 @@ import {
   fontForStyle,
 } from "../src/CanvasSurfacePainter.ts";
 import type {
-  WebHostSurfaceDamage,
-  WebHostSurfaceFrame,
-  WebHostSurfaceImage,
-} from "../src/WebHostSurfaceTransport.ts";
+  HostWireDamage,
+  HostWireFrame,
+  HostWireImage,
+} from "../src/HostWireTransport.ts";
 import { normalizeWebHostTerminalStyle } from "../src/WebHostTerminalStyle.ts";
 
 export interface CanvasDamageResult {
@@ -54,7 +54,7 @@ window.runCanvasClipQualification = () => {
   const metrics = { columns: 160, rows: 60, cellWidth: 10, cellHeight, style };
   canvas.width = 1600 * window.devicePixelRatio;
   canvas.height = 60 * cellHeight * window.devicePixelRatio;
-  const frame: WebHostSurfaceFrame = {
+  const frame: HostWireFrame = {
     version: 2,
     width: 160,
     height: 60,
@@ -135,7 +135,7 @@ window.runCanvasDamageAudit = async (overlapping) => {
     cellHeight: 1,
     style: normalizeWebHostTerminalStyle({ theme: { background: "#000000" } }),
   };
-  const images: WebHostSurfaceImage[] = [
+  const images: HostWireImage[] = [
     {
       id: "white",
       format: "png",
@@ -157,7 +157,7 @@ window.runCanvasDamageAudit = async (overlapping) => {
       dataBase64: "QQ==",
     });
   }
-  const initial: WebHostSurfaceFrame = {
+  const initial: HostWireFrame = {
     version: 2,
     width: 8,
     height: 4,
@@ -165,7 +165,7 @@ window.runCanvasDamageAudit = async (overlapping) => {
     rows: [[], [], [], []],
     images,
   };
-  const next: WebHostSurfaceFrame = {
+  const next: HostWireFrame = {
     ...initial,
     rows: [
       [],
@@ -177,7 +177,7 @@ window.runCanvasDamageAudit = async (overlapping) => {
       [],
     ],
   };
-  const damage: WebHostSurfaceDamage = {
+  const damage: HostWireDamage = {
     textRows: [
       [
         1,
@@ -274,14 +274,14 @@ window.runCanvasGlyphDamageAudit = (previous, next) => {
   const cellWidth = Math.ceil(measure.measureText("W").width);
   const cellHeight = 27;
   const metrics = { columns: 4, rows: 1, cellWidth, cellHeight, style };
-  const frame = (text: string): WebHostSurfaceFrame => ({
+  const frame = (text: string): HostWireFrame => ({
     version: 2,
     width: 4,
     height: 1,
     styles: [{ em: 2 }],
     rows: [[[1, text, 1, 0]]],
   });
-  const damage: WebHostSurfaceDamage = {
+  const damage: HostWireDamage = {
     textRows: [[0, [[1, 2]]]],
     requiresFullTextRepaint: false,
     requiresFullGraphicsReplay: false,

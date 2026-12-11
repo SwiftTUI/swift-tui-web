@@ -5,10 +5,18 @@ import { emitTextDecoration } from "./TextDecorationGeometry.ts";
 export { fontForStyle } from "./SurfaceTypography.ts";
 
 import { canRenderBoxDrawing, drawBoxDrawing } from "./BoxDrawingRenderer.ts";
+import {
+  type HostWireDamage,
+  type HostWireFrame,
+  type HostWireImage,
+  type HostWireStyle,
+  isWebHostImageRecoveryId,
+  type WebHostImagePayloadRequestHandler,
+} from "./HostWireTransport.ts";
 import { admitsImageBytes } from "./ImageAllocationBudget.ts";
 import {
   isSupportedImageFormat,
-  type NormalizedSurfaceImageFormat,
+  type NormalizedHostWireImageFormat,
 } from "./normalizeWireTokens.ts";
 import { registerCanvasSurfacePainterConformanceControl } from "./SurfacePainterConformanceControl.ts";
 import {
@@ -17,14 +25,6 @@ import {
   type SurfaceMetrics,
   type WebHostSurfacePainter,
 } from "./SurfaceRenderer.ts";
-import {
-  isWebHostImageRecoveryId,
-  type WebHostImagePayloadRequestHandler,
-  type WebHostSurfaceDamage,
-  type WebHostSurfaceFrame,
-  type WebHostSurfaceImage,
-  type WebHostSurfaceStyle,
-} from "./WebHostSurfaceTransport.ts";
 import {
   type ResolvedWebHostTerminalStyle,
   webTUITerminalBackgroundColor,
@@ -61,7 +61,7 @@ export interface CanvasSurfacePainterOptions {
    */
   decodeImage?: (
     dataBase64: string,
-    format: NormalizedSurfaceImageFormat,
+    format: NormalizedHostWireImageFormat,
     imageID: string,
   ) => Promise<CanvasImageSource>;
   /**
@@ -147,7 +147,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
         [
           ...new Set(
             images
-              .filter(isPaintableSurfaceImage)
+              .filter(isPaintableHostWireImage)
               .filter(
                 (image) => this.imageCache.get(image.id)?.image !== undefined,
               )
@@ -171,8 +171,8 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
 
   paint(
     metrics: CanvasSurfaceMetrics,
-    frame: WebHostSurfaceFrame | undefined,
-    damage?: WebHostSurfaceDamage,
+    frame: HostWireFrame | undefined,
+    damage?: HostWireDamage,
     recoveredImagePayloadIds: readonly string[] = [],
   ): void {
     if (this.disposed) {
@@ -195,7 +195,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
     this.sweepUnresolvedImages(frame?.images);
     this.visibleImageIds = new Set(
       (frame?.images ?? [])
-        .filter(isPaintableSurfaceImage)
+        .filter(isPaintableHostWireImage)
         .map((image) => image.id),
     );
     this.inactiveDecodedImageIds.clear();
@@ -289,7 +289,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
 
   private drawRows(
     context: CanvasRenderingContext2D,
-    frame: WebHostSurfaceFrame,
+    frame: HostWireFrame,
     metrics: CanvasSurfaceMetrics,
     dirtyRegion?: DirtyRegion,
   ): void {
@@ -309,9 +309,9 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
 
   private drawRow(
     context: CanvasRenderingContext2D,
-    frame: WebHostSurfaceFrame,
+    frame: HostWireFrame,
     metrics: CanvasSurfaceMetrics,
-    row: WebHostSurfaceFrame["rows"][number],
+    row: HostWireFrame["rows"][number],
     y: number,
     ranges?: DirtyRowRanges,
   ): void {
@@ -327,14 +327,14 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
 
   private drawImages(
     context: CanvasRenderingContext2D,
-    images: WebHostSurfaceImage[],
+    images: HostWireImage[],
     metrics: CanvasSurfaceMetrics,
     dirtyRegion: DirtyRegion | undefined,
     recoveredPayloadIds: Set<string>,
   ): void {
     const missingPayloadIds = new Set<string>();
     for (const image of images) {
-      if (!isPaintableSurfaceImage(image)) {
+      if (!isPaintableHostWireImage(image)) {
         continue;
       }
       this.drawImage(
@@ -350,12 +350,12 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
   }
 
   private prepareImages(
-    images: WebHostSurfaceImage[],
+    images: HostWireImage[],
     recoveredPayloadIds: Set<string>,
   ): void {
     const missingPayloadIds = new Set<string>();
     for (const image of images) {
-      if (!isPaintableSurfaceImage(image)) {
+      if (!isPaintableHostWireImage(image)) {
         continue;
       }
       this.cachedImage(image, missingPayloadIds, recoveredPayloadIds);
@@ -365,7 +365,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
 
   private drawImage(
     context: CanvasRenderingContext2D,
-    image: WebHostSurfaceImage,
+    image: HostWireImage,
     metrics: CanvasSurfaceMetrics,
     dirtyRegion: DirtyRegion | undefined,
     missingPayloadIds: Set<string>,
@@ -428,7 +428,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
   }
 
   private cachedImage(
-    image: WebHostSurfaceImage,
+    image: HostWireImage,
     missingPayloadIds: Set<string>,
     recoveredPayloadIds: Set<string>,
   ): CanvasImageSource | undefined {
@@ -594,15 +594,13 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
     this.pendingImagePayloadMissIds.delete(id);
   }
 
-  private sweepUnresolvedImages(
-    images: WebHostSurfaceImage[] | undefined,
-  ): void {
+  private sweepUnresolvedImages(images: HostWireImage[] | undefined): void {
     const presentedIds = new Set<string>();
     for (const image of images ?? []) {
       if (!this.unresolvedImageIds.has(image.id)) {
         continue;
       }
-      if (isPaintableSurfaceImage(image)) {
+      if (isPaintableHostWireImage(image)) {
         presentedIds.add(image.id);
       }
     }
@@ -669,7 +667,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
     y: number,
     text: string,
     span: number,
-    style?: WebHostSurfaceStyle | null,
+    style?: HostWireStyle | null,
   ): void {
     const rectX = x * metrics.cellWidth;
     const rectY = y * metrics.cellHeight;
@@ -753,8 +751,8 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
   }
 
   private dirtyRegionForDamage(
-    damage: WebHostSurfaceDamage | undefined,
-    frame: WebHostSurfaceFrame,
+    damage: HostWireDamage | undefined,
+    frame: HostWireFrame,
     metrics: CanvasSurfaceMetrics,
   ): DirtyRegion | undefined {
     if (
@@ -808,7 +806,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
     x: number,
     y: number,
     width: number,
-    line: WebHostSurfaceStyle["underline"],
+    line: HostWireStyle["underline"],
     placement: "underline" | "strike",
     fallbackColor: string,
   ): void {
@@ -872,7 +870,7 @@ function normalizedImageOpacity(opacity: number | undefined): number {
   return Math.max(0, Math.min(1, opacity));
 }
 
-function isPaintableSurfaceImage(image: WebHostSurfaceImage): boolean {
+function isPaintableHostWireImage(image: HostWireImage): boolean {
   const [, , boundsWidth, boundsHeight] = image.bounds;
   const [, , clipWidth, clipHeight] = image.visibleBounds;
   return (
@@ -900,7 +898,7 @@ function cellRect(
 
 async function decodeImage(
   dataBase64: string,
-  format: NormalizedSurfaceImageFormat,
+  format: NormalizedHostWireImageFormat,
 ): Promise<CanvasImageSource> {
   let bytes = decodeBase64Bytes(dataBase64);
   if (!admitsImageBytes(bytes))

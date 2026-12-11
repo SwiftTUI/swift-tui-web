@@ -1,10 +1,7 @@
 import { expect, test } from "bun:test";
 import { CanvasSurfacePainter } from "./CanvasSurfacePainter.ts";
-import { unionSurfaceDamage as unionCore } from "./SurfacePaintScheduler.ts";
-import type {
-  WebHostSurfaceDamage,
-  WebHostSurfaceFrame,
-} from "./WebHostSurfaceTransport.ts";
+import type { HostWireDamage, HostWireFrame } from "./HostWireTransport.ts";
+import { unionHostWireDamage as unionCore } from "./SurfacePaintScheduler.ts";
 import { normalizeWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
 function required<T>(value: T | undefined): T {
@@ -13,10 +10,10 @@ function required<T>(value: T | undefined): T {
 }
 
 function damage(
-  textRows: WebHostSurfaceDamage["textRows"],
+  textRows: HostWireDamage["textRows"],
   text = false,
   graphics = false,
-): WebHostSurfaceDamage {
+): HostWireDamage {
   return {
     textRows,
     requiresFullTextRepaint: text,
@@ -25,7 +22,7 @@ function damage(
 }
 
 // A finite cell-set oracle is independent of the production interval merge.
-function coverage(value: WebHostSurfaceDamage): string[] {
+function coverage(value: HostWireDamage): string[] {
   const cells = new Set<string>();
   for (const [y, ranges] of value.textRows) {
     for (const [start, end] of ranges.length ? ranges : [[0, 8] as const]) {
@@ -66,9 +63,9 @@ class CellCanvas {
   }
 }
 
-function unionSurfaceDamage(
-  a: WebHostSurfaceDamage | undefined,
-  b: WebHostSurfaceDamage | undefined,
+function unionHostWireDamage(
+  a: HostWireDamage | undefined,
+  b: HostWireDamage | undefined,
 ) {
   const result = unionCore(a, b);
   const full =
@@ -79,7 +76,7 @@ function unionSurfaceDamage(
     a.requiresFullGraphicsReplay ||
     b.requiresFullGraphicsReplay;
   const changed = new Set(full ? [] : [...coverage(a), ...coverage(b)]);
-  const frame = (updated: boolean): WebHostSurfaceFrame => ({
+  const frame = (updated: boolean): HostWireFrame => ({
     version: 2,
     width: 8,
     height: 3,
@@ -128,20 +125,20 @@ for (let id = 31; id <= 45; id++) {
   test(`w1s${String(id).padStart(3, "0")} damage union contract`, () => {
     const a = damage([[0, [[1, 3]]]]);
     if (id === 31) {
-      expect(unionSurfaceDamage(undefined, a)).toBeUndefined();
+      expect(unionHostWireDamage(undefined, a)).toBeUndefined();
       return;
     }
     if (id === 32) {
-      expect(unionSurfaceDamage(a, undefined)).toBeUndefined();
+      expect(unionHostWireDamage(a, undefined)).toBeUndefined();
       return;
     }
     if (id === 33) {
-      expect(unionSurfaceDamage(damage([]), a)).toEqual(a);
+      expect(unionHostWireDamage(damage([]), a)).toEqual(a);
       return;
     }
     if (id === 34) {
       expect(
-        required(unionSurfaceDamage(damage([[2, [[1, 3]]]]), a)).textRows.map(
+        required(unionHostWireDamage(damage([[2, [[1, 3]]]]), a)).textRows.map(
           ([row]) => row,
         ),
       ).toEqual([0, 2]);
@@ -156,7 +153,7 @@ for (let id = 31; id <= 45; id++) {
     };
     if (id <= 39) {
       const b = damage([[0, [required(right[id])]]]);
-      const result = required(unionSurfaceDamage(a, b));
+      const result = required(unionHostWireDamage(a, b));
       expect(coverage(result)).toEqual(
         [...new Set([...coverage(a), ...coverage(b)])].sort(),
       );
@@ -166,7 +163,7 @@ for (let id = 31; id <= 45; id++) {
     if (id === 40 || id === 41) {
       const full = damage([[0, []]]);
       expect(
-        unionSurfaceDamage(id === 40 ? full : a, id === 40 ? a : full),
+        unionHostWireDamage(id === 40 ? full : a, id === 40 ? a : full),
       ).toEqual(full);
       return;
     }
@@ -176,7 +173,7 @@ for (let id = 31; id <= 45; id++) {
         [a, flagged],
         [flagged, a],
       ]) {
-        expect(unionSurfaceDamage(pair[0], pair[1])).toMatchObject({
+        expect(unionHostWireDamage(pair[0], pair[1])).toMatchObject({
           requiresFullTextRepaint: id === 42,
           requiresFullGraphicsReplay: id === 43,
         });
@@ -192,13 +189,13 @@ for (let id = 31; id <= 45; id++) {
       [1, [[4, 6]]],
     ]);
     if (id === 44) {
-      expect(unionSurfaceDamage(unionSurfaceDamage(a, b), c)).toEqual(
-        unionSurfaceDamage(a, unionSurfaceDamage(b, c)),
+      expect(unionHostWireDamage(unionHostWireDamage(a, b), c)).toEqual(
+        unionHostWireDamage(a, unionHostWireDamage(b, c)),
       );
-      expect(unionSurfaceDamage(a, b)).toEqual(unionSurfaceDamage(b, a));
-      expect(unionSurfaceDamage(a, a)).toEqual(a);
+      expect(unionHostWireDamage(a, b)).toEqual(unionHostWireDamage(b, a));
+      expect(unionHostWireDamage(a, a)).toEqual(a);
       expect(
-        coverage(required(unionSurfaceDamage(unionSurfaceDamage(a, b), c))),
+        coverage(required(unionHostWireDamage(unionHostWireDamage(a, b), c))),
       ).toEqual(
         [...new Set([...coverage(a), ...coverage(b), ...coverage(c)])].sort(),
       );
@@ -212,7 +209,7 @@ for (let id = 31; id <= 45; id++) {
       };
       freeze(a);
       freeze(b);
-      expect(coverage(required(unionSurfaceDamage(a, b)))).toEqual(
+      expect(coverage(required(unionHostWireDamage(a, b)))).toEqual(
         [...new Set([...coverage(a), ...coverage(b)])].sort(),
       );
       expect(JSON.stringify([a, b])).toBe(before);

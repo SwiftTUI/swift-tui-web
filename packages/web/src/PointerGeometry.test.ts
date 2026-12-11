@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
-
+import type { HostWireLinkRow } from "./HostWireTransport.ts";
 import { linkTargetAt } from "./PointerGeometry.ts";
-import type { WebHostSurfaceLinkRow } from "./WebHostSurfaceTransport.ts";
 
-const links: WebHostSurfaceLinkRow[] = [
+const links: HostWireLinkRow[] = [
   [
     0,
     [

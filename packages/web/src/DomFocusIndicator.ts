@@ -1,14 +1,14 @@
+import type { HostWireFrame } from "./HostWireTransport.ts";
 import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
-import type { WebHostSurfaceFrame } from "./WebHostSurfaceTransport.ts";
 
 /** Paint-only focus/caret geometry; browser focus stays with the semantic adapter. */
-export class DomFocusPresentation {
+export class DomFocusIndicator {
   readonly element = document.createElement("div");
   private readonly ring = document.createElement("div");
   private readonly caret = document.createElement("div");
   private hasFocus = false;
   private presentation?: {
-    frame: WebHostSurfaceFrame | undefined;
+    frame: HostWireFrame | undefined;
     metrics: SurfaceMetrics;
     offsetX: number;
     offsetY: number;
@@ -62,7 +62,7 @@ export class DomFocusPresentation {
   };
 
   present(
-    frame: WebHostSurfaceFrame | undefined,
+    frame: HostWireFrame | undefined,
     metrics: SurfaceMetrics,
     offsetX = 0,
     offsetY = 0,

@@ -92,7 +92,7 @@ export function fitsStyleContent(style: unknown): boolean {
 }
 
 /** Runs only on structurally valid frames, before retaining or expanding them. */
-export function fitsSurfaceBudget(frame: {
+export function fitsHostWireBudget(frame: {
   width: number;
   height: number;
   styles: unknown[];

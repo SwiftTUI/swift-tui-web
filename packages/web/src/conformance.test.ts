@@ -16,7 +16,7 @@ import {
   assertWebConformanceObservation,
   runWebConformanceFixture,
   type WebConformanceObservation,
-} from "./WebSurfaceConformanceHarness.ts";
+} from "./HostWireConformanceHarness.ts";
 
 const fixtureDirectory = join(import.meta.dir, "../../../Fixtures/Transport");
 

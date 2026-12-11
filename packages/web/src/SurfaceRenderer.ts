@@ -1,8 +1,8 @@
 import type {
-  WebHostSurfaceDamage,
-  WebHostSurfaceFrame,
-  WebHostSurfaceStyle,
-} from "./WebHostSurfaceTransport.ts";
+  HostWireDamage,
+  HostWireFrame,
+  HostWireStyle,
+} from "./HostWireTransport.ts";
 import type { ResolvedWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
 // Bundlers replace this identifier with a string literal to omit the unused
@@ -80,8 +80,8 @@ export interface WebHostSurfacePainter {
   dispose?(): void;
   paint(
     metrics: SurfaceMetrics,
-    frame: WebHostSurfaceFrame | undefined,
-    damage?: WebHostSurfaceDamage,
+    frame: HostWireFrame | undefined,
+    damage?: HostWireDamage,
     recoveredImagePayloadIds?: readonly string[],
   ): void;
 }
@@ -91,7 +91,7 @@ export interface WebHostSurfacePainter {
  * (`em & 16`) over the host terminal theme's defaults.
  */
 export function resolvedSurfaceForeground(
-  style: WebHostSurfaceStyle | null | undefined,
+  style: HostWireStyle | null | undefined,
   terminalStyle: ResolvedWebHostTerminalStyle,
 ): string {
   if ((style?.em ?? 0) & 16) {
@@ -105,7 +105,7 @@ export function resolvedSurfaceForeground(
  * base background), folding the reverse-video emphasis bit (`em & 16`).
  */
 export function resolvedSurfaceBackground(
-  style: WebHostSurfaceStyle | null | undefined,
+  style: HostWireStyle | null | undefined,
   terminalStyle: ResolvedWebHostTerminalStyle,
 ): string | undefined {
   if ((style?.em ?? 0) & 16) {

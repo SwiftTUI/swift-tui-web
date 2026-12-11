@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Worker } from "node:worker_threads";
-import { encodePasteInputMessage } from "../WebHostSurfaceTransport.ts";
+import { encodePasteInputMessage } from "../HostWireTransport.ts";
 import {
   createSharedInputQueue,
   type SharedInputQueueBuffers,

@@ -1,21 +1,18 @@
 import { expect, test } from "bun:test";
-
+import type {
+  HostWireDamage,
+  HostWireFrame,
+  HostWireImage,
+} from "./HostWireTransport.ts";
 import { ManualAnimationFrameScheduler } from "./ManualAnimationFrameScheduler.ts";
 import {
   type SurfacePaintRequest,
   SurfacePaintScheduler,
-  unionSurfaceDamage,
+  unionHostWireDamage,
   type WebHostAnimationFrameScheduler,
 } from "./SurfacePaintScheduler.ts";
-import type {
-  WebHostSurfaceDamage,
-  WebHostSurfaceFrame,
-  WebHostSurfaceImage,
-} from "./WebHostSurfaceTransport.ts";
 
-function frame(
-  overrides: Partial<WebHostSurfaceFrame> = {},
-): WebHostSurfaceFrame {
+function frame(overrides: Partial<HostWireFrame> = {}): HostWireFrame {
   return {
     version: 2,
     epoch: 1,
@@ -28,9 +25,9 @@ function frame(
 }
 
 function damage(
-  textRows: WebHostSurfaceDamage["textRows"],
-  flags: Partial<Omit<WebHostSurfaceDamage, "textRows">> = {},
-): WebHostSurfaceDamage {
+  textRows: HostWireDamage["textRows"],
+  flags: Partial<Omit<HostWireDamage, "textRows">> = {},
+): HostWireDamage {
   return {
     textRows,
     requiresFullTextRepaint: false,
@@ -39,7 +36,7 @@ function damage(
   };
 }
 
-function image(id: string, dataBase64?: string): WebHostSurfaceImage {
+function image(id: string, dataBase64?: string): HostWireImage {
   return {
     id,
     format: "png",
@@ -325,10 +322,10 @@ test("geometry, epoch and damage-less frames promote the pending paint to full",
 });
 
 test("full-repaint flags survive the union and everything else merges", () => {
-  expect(unionSurfaceDamage(undefined, damage([]))).toBeUndefined();
-  expect(unionSurfaceDamage(damage([]), undefined)).toBeUndefined();
+  expect(unionHostWireDamage(undefined, damage([]))).toBeUndefined();
+  expect(unionHostWireDamage(damage([]), undefined)).toBeUndefined();
   expect(
-    unionSurfaceDamage(
+    unionHostWireDamage(
       damage([
         [2, [[0, 1]]],
         [
@@ -360,7 +357,7 @@ test("full-repaint flags survive the union and everything else merges", () => {
   );
   // A whole-row entry absorbs ranges that arrive after it too.
   expect(
-    unionSurfaceDamage(
+    unionHostWireDamage(
       damage([[3, []]]),
       damage([[3, [[0, 1]]]], { requiresFullTextRepaint: true }),
     ),

@@ -1,11 +1,11 @@
 import type {
-  WebHostAccessibilityAnnouncement,
-  WebHostSurfaceDamage,
-  WebHostSurfaceDamageRange,
-  WebHostSurfaceDamageTextRow,
-  WebHostSurfaceFrame,
-  WebHostSurfaceImage,
-} from "./WebHostSurfaceTransport.ts";
+  HostWireAccessibilityAnnouncement,
+  HostWireDamage,
+  HostWireDamageRange,
+  HostWireDamageTextRow,
+  HostWireFrame,
+  HostWireImage,
+} from "./HostWireTransport.ts";
 
 /**
  * The animation-frame pair the scene runtime paints through. The runtime
@@ -54,13 +54,13 @@ export interface SurfacePaintRequest {
    * (never painted) frames carried spliced into images that repeat the id
    * without bytes. `undefined` before the first frame clears the surface.
    */
-  frame: WebHostSurfaceFrame | undefined;
+  frame: HostWireFrame | undefined;
   /** Damage relative to the last painted frame; `undefined` repaints fully. */
-  damage: WebHostSurfaceDamage | undefined;
+  damage: HostWireDamage | undefined;
   /** Payload ids answering an outstanding recovery request in any coalesced frame. */
   recoveredImagePayloadIds: readonly string[];
   /** Imperative announcements from every coalesced frame, in transport order. */
-  accessibilityAnnouncements: readonly WebHostAccessibilityAnnouncement[];
+  accessibilityAnnouncements: readonly HostWireAccessibilityAnnouncement[];
   /** Presented frames this paint replaces beyond the newest one. */
   coalescedFrameCount: number;
 }
@@ -82,12 +82,12 @@ export interface WebHostPaintStatistics {
 }
 
 interface PendingPaint {
-  frame: WebHostSurfaceFrame | undefined;
-  damage: WebHostSurfaceDamage | undefined;
+  frame: HostWireFrame | undefined;
+  damage: HostWireDamage | undefined;
   /** `dataBase64` by image id from frames this paint superseded. */
   carriedImagePayloads: Map<string, string>;
   recoveredImagePayloadIds: Set<string>;
-  accessibilityAnnouncements: WebHostAccessibilityAnnouncement[];
+  accessibilityAnnouncements: HostWireAccessibilityAnnouncement[];
   coalescedFrameCount: number;
   announcementBytes: number;
 }
@@ -116,7 +116,7 @@ interface PendingPaint {
  */
 export class SurfacePaintScheduler {
   private pending?: PendingPaint;
-  private lastPaintedFrame?: WebHostSurfaceFrame;
+  private lastPaintedFrame?: HostWireFrame;
   private handle?: number;
   private disposed = false;
   private held = false;
@@ -131,7 +131,7 @@ export class SurfacePaintScheduler {
       | undefined,
     private readonly paint: (request: SurfacePaintRequest) => void,
     private readonly canPresent: (
-      frame: WebHostSurfaceFrame | undefined,
+      frame: HostWireFrame | undefined,
     ) => boolean = () => true,
     private readonly onResourceLimit: (message: string) => void = () => {},
   ) {}
@@ -158,7 +158,7 @@ export class SurfacePaintScheduler {
 
   /** Queues a decoded frame for the next paint, superseding any frame still pending. */
   present(
-    frame: WebHostSurfaceFrame,
+    frame: HostWireFrame,
     recoveredImagePayloadIds: readonly string[] = [],
   ): void {
     if (this.disposed) {
@@ -174,7 +174,7 @@ export class SurfacePaintScheduler {
     const damage = promotesToFullRepaint(previous, frame)
       ? undefined
       : pending
-        ? unionSurfaceDamage(pending.damage, frame.damage)
+        ? unionHostWireDamage(pending.damage, frame.damage)
         : frame.damage;
 
     const next: PendingPaint = pending ?? {
@@ -393,8 +393,8 @@ export class SurfacePaintScheduler {
  * no damage at all.
  */
 function promotesToFullRepaint(
-  previous: WebHostSurfaceFrame | undefined,
-  frame: WebHostSurfaceFrame,
+  previous: HostWireFrame | undefined,
+  frame: HostWireFrame,
 ): boolean {
   return (
     previous === undefined ||
@@ -412,14 +412,14 @@ function promotesToFullRepaint(
  * nothing needs splicing, so repaints of an unchanged frame keep its identity.
  */
 function spliceCarriedImagePayloads(
-  frame: WebHostSurfaceFrame,
+  frame: HostWireFrame,
   carried: Map<string, string>,
-): WebHostSurfaceFrame {
+): HostWireFrame {
   if (carried.size === 0 || !frame.images?.length) {
     return frame;
   }
   let spliced = false;
-  const images: WebHostSurfaceImage[] = frame.images.map((image) => {
+  const images: HostWireImage[] = frame.images.map((image) => {
     if (image.dataBase64 !== undefined) {
       return image;
     }
@@ -439,14 +439,14 @@ function spliceCarriedImagePayloads(
  * range list means the whole row and absorbs likewise; otherwise the ranges
  * are merged where they touch or overlap.
  */
-export function unionSurfaceDamage(
-  a: WebHostSurfaceDamage | undefined,
-  b: WebHostSurfaceDamage | undefined,
-): WebHostSurfaceDamage | undefined {
+export function unionHostWireDamage(
+  a: HostWireDamage | undefined,
+  b: HostWireDamage | undefined,
+): HostWireDamage | undefined {
   if (!a || !b) {
     return undefined;
   }
-  const rows = new Map<number, WebHostSurfaceDamageRange[] | "full">();
+  const rows = new Map<number, HostWireDamageRange[] | "full">();
   for (const [row, ranges] of [...a.textRows, ...b.textRows]) {
     const existing = rows.get(row);
     if (existing === "full") {
@@ -458,7 +458,7 @@ export function unionSurfaceDamage(
     }
     rows.set(row, existing ? [...existing, ...ranges] : [...ranges]);
   }
-  const textRows: WebHostSurfaceDamageTextRow[] = [...rows.entries()]
+  const textRows: HostWireDamageTextRow[] = [...rows.entries()]
     .sort(([left], [right]) => left - right)
     .map(([row, ranges]) => [
       row,
@@ -475,10 +475,10 @@ export function unionSurfaceDamage(
 
 /** Sorted, non-overlapping `[start, end)` ranges; touching ranges join. */
 function mergeDamageRanges(
-  ranges: readonly WebHostSurfaceDamageRange[],
-): WebHostSurfaceDamageRange[] {
+  ranges: readonly HostWireDamageRange[],
+): HostWireDamageRange[] {
   const sorted = [...ranges].sort(([left], [right]) => left - right);
-  const merged: WebHostSurfaceDamageRange[] = [];
+  const merged: HostWireDamageRange[] = [];
   for (const [start, end] of sorted) {
     const last = merged[merged.length - 1];
     if (last && start <= last[1]) {

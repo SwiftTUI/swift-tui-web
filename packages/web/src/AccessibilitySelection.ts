@@ -1,9 +1,9 @@
-import type { WebHostAccessibilityNode } from "./WebHostSurfaceTransport.ts";
+import type { HostWireAccessibilityNode } from "./HostWireTransport.ts";
 
 /** Native choices retain their identity independently from labels and positions. */
 export function presentSelection(
   element: HTMLElement,
-  node: WebHostAccessibilityNode,
+  node: HostWireAccessibilityNode,
   synchronizeValue: boolean,
   interactive: boolean,
 ): void {

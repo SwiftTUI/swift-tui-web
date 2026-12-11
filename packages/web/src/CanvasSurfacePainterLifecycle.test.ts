@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { CanvasSurfacePainter } from "./CanvasSurfacePainter.ts";
 import {
+  type HostWireFrame,
+  type HostWireImage,
   MAX_IMAGE_RECOVERY_ID_BYTES,
-  type WebHostSurfaceFrame,
-  type WebHostSurfaceImage,
-} from "./WebHostSurfaceTransport.ts";
+} from "./HostWireTransport.ts";
 import { normalizeWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
 const metrics = {
@@ -14,7 +14,7 @@ const metrics = {
   cellHeight: 1,
   style: normalizeWebHostTerminalStyle({}),
 };
-const image = (id: string, payload = true): WebHostSurfaceImage => ({
+const image = (id: string, payload = true): HostWireImage => ({
   id,
   format: "png",
   bounds: [0, 0, 1, 1],
@@ -22,7 +22,7 @@ const image = (id: string, payload = true): WebHostSurfaceImage => ({
   scalingMode: "stretch",
   ...(payload ? { dataBase64: "QQ==" } : {}),
 });
-const frame = (...images: WebHostSurfaceImage[]): WebHostSurfaceFrame => ({
+const frame = (...images: HostWireImage[]): HostWireFrame => ({
   version: 2,
   width: 2,
   height: 1,

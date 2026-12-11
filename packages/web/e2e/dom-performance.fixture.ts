@@ -1,9 +1,9 @@
 import {
   DOM_FONT_FACES,
   DomSurfacePainter,
+  type HostWireDamage,
+  type HostWireFrame,
   normalizeWebHostTerminalStyle,
-  type WebHostSurfaceDamage,
-  type WebHostSurfaceFrame,
 } from "../dist/index.js";
 
 HTMLCanvasElement.prototype.getContext = () => {
@@ -44,7 +44,7 @@ const api = {
       cellHeight: 24,
       style,
     };
-    const frames: WebHostSurfaceFrame[] = [0, 1].map((phase) => ({
+    const frames: HostWireFrame[] = [0, 1].map((phase) => ({
       version: 2,
       width,
       height,
@@ -63,7 +63,7 @@ const api = {
         ]),
       ),
     }));
-    const damage: WebHostSurfaceDamage | undefined = partial
+    const damage: HostWireDamage | undefined = partial
       ? {
           textRows: Array.from({ length: height }, (_, y) => [y, [[0, width]]]),
           requiresFullTextRepaint: false,

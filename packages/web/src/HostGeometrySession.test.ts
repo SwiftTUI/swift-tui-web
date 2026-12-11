@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { HostGeometrySession } from "./HostGeometrySession.ts";
-import type { WebHostSurfaceFrame } from "./WebHostSurfaceTransport.ts";
+import type { HostWireFrame } from "./HostWireTransport.ts";
 
 const geometry = {
   revision: 1,
@@ -9,7 +9,7 @@ const geometry = {
   cellWidth: 10,
   cellHeight: 24,
 };
-const frame = (geometryRevision?: number): WebHostSurfaceFrame => ({
+const frame = (geometryRevision?: number): HostWireFrame => ({
   version: 2,
   width: 2,
   height: 1,

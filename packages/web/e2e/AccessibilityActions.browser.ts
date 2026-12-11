@@ -1,9 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import type {
-  WebHostAccessibilityActionResponse,
-  WebHostAccessibilityAnnouncement,
-  WebHostAccessibilityFocusPresentation,
-  WebHostAccessibilityNode,
+  HostWireAccessibilityActionResponse,
+  HostWireAccessibilityAnnouncement,
+  HostWireAccessibilityFocusRequest,
+  HostWireAccessibilityNode,
 } from "../dist/index.js";
 
 declare global {
@@ -15,17 +15,17 @@ declare global {
       dispose(): void;
       metrics: { cellWidth: number; cellHeight: number };
       present(
-        nodes: WebHostAccessibilityNode[],
-        response?: WebHostAccessibilityActionResponse,
-        announcements?: WebHostAccessibilityAnnouncement[],
-        focusRequest?: WebHostAccessibilityFocusPresentation,
+        nodes: HostWireAccessibilityNode[],
+        response?: HostWireAccessibilityActionResponse,
+        announcements?: HostWireAccessibilityAnnouncement[],
+        focusRequest?: HostWireAccessibilityFocusRequest,
         epoch?: number,
       ): void;
     };
   }
 }
 
-const nodes: WebHostAccessibilityNode[] = [
+const nodes: HostWireAccessibilityNode[] = [
   {
     id: "button",
     actionTarget: "1:button",
@@ -78,7 +78,7 @@ const nodes: WebHostAccessibilityNode[] = [
 async function present(
   page: Page,
   next = nodes,
-  response?: WebHostAccessibilityActionResponse,
+  response?: HostWireAccessibilityActionResponse,
 ) {
   await page.evaluate(
     ({ next, response }) => window.accessibilityActions.present(next, response),
@@ -135,7 +135,7 @@ test("row selection buttons expose authoritative pressed state without duplicate
   await page.goto("/health");
   await page.addScriptTag({ url: "/accessibility-actions.js", type: "module" });
   await page.waitForFunction(() => !!window.accessibilityActions);
-  const row: WebHostAccessibilityNode = {
+  const row: HostWireAccessibilityNode = {
     id: "row-selection",
     actionTarget: "row-lifetime",
     role: "button",
@@ -327,13 +327,13 @@ for (const renderer of ["canvas", "dom"]) {
     await page.waitForFunction(
       () => window.accessibilityActions?.metrics.cellWidth > 0,
     );
-    const group: WebHostAccessibilityNode = {
+    const group: HostWireAccessibilityNode = {
       id: "group",
       parentId: "root",
       role: "group",
       rect: [7, 3, 25, 8],
     };
-    const nested: WebHostAccessibilityNode[] = [
+    const nested: HostWireAccessibilityNode[] = [
       { id: "root", role: "group", rect: [3, 2, 35, 10] },
       group,
       ...nodes.map((node, index) => ({
@@ -431,7 +431,7 @@ for (const renderer of ["canvas", "dom"]) {
       type: "module",
     });
     await page.waitForFunction(() => !!window.accessibilityActions);
-    const related: WebHostAccessibilityNode[] = [
+    const related: HostWireAccessibilityNode[] = [
       {
         id: "label/é",
         role: "group",
@@ -465,7 +465,7 @@ for (const renderer of ["canvas", "dom"]) {
         rect: [0, 5, 20, 1],
       },
     ];
-    const field: WebHostAccessibilityNode = {
+    const field: HostWireAccessibilityNode = {
       ...nodes[3]!,
       properties: {
         selected: false,
@@ -557,7 +557,7 @@ for (const renderer of ["canvas", "dom"]) {
       type: "module",
     });
     await page.waitForFunction(() => !!window.accessibilityActions);
-    const reading: WebHostAccessibilityNode[] = [
+    const reading: HostWireAccessibilityNode[] = [
       {
         id: "title",
         role: "group",
@@ -654,7 +654,7 @@ for (const renderer of ["canvas", "dom"]) {
         type: "module",
       });
       await page.waitForFunction(() => !!window.accessibilityActions);
-      const picker: WebHostAccessibilityNode = {
+      const picker: HostWireAccessibilityNode = {
         id: "picker",
         actionTarget: "8:picker",
         role: "picker",
@@ -758,7 +758,7 @@ for (const renderer of ["canvas", "dom"]) {
         type: "module",
       });
       await page.waitForFunction(() => !!window.accessibilityActions);
-      const picker: WebHostAccessibilityNode = {
+      const picker: HostWireAccessibilityNode = {
         id: "placed-picker",
         parentId: "container",
         actionTarget: "9:placed-picker",
@@ -792,7 +792,7 @@ for (const renderer of ["canvas", "dom"]) {
           ],
         },
       };
-      const container: WebHostAccessibilityNode = {
+      const container: HostWireAccessibilityNode = {
         id: "container",
         role: "group",
         rect: [3, 1, 30, 10],
@@ -881,7 +881,7 @@ for (const renderer of ["canvas", "dom"]) {
       type: "module",
     });
     await page.waitForFunction(() => !!window.accessibilityActions);
-    const link: WebHostAccessibilityNode = {
+    const link: HostWireAccessibilityNode = {
       id: "guide",
       actionTarget: "1:guide",
       role: "link",
@@ -890,7 +890,7 @@ for (const renderer of ["canvas", "dom"]) {
       actions: ["focus", "activate"],
       value: { type: "text", value: "https://example.com/guide" },
     };
-    const pair: WebHostAccessibilityNode = {
+    const pair: HostWireAccessibilityNode = {
       id: "name",
       role: "group",
       label: "Full name",
@@ -974,7 +974,7 @@ for (const renderer of ["canvas", "dom"]) {
       type: "module",
     });
     await page.waitForFunction(() => !!window.accessibilityActions);
-    const rating: WebHostAccessibilityNode = {
+    const rating: HostWireAccessibilityNode = {
       id: "rating",
       actionTarget: "1:rating",
       role: "stepper",
@@ -1071,7 +1071,7 @@ test("app assistive focus is applied once and remains separate from keyboard foc
   await page.goto("/health");
   await page.addScriptTag({ url: "/accessibility-actions.js", type: "module" });
   await page.waitForFunction(() => !!window.accessibilityActions);
-  const targets: WebHostAccessibilityNode[] = [
+  const targets: HostWireAccessibilityNode[] = [
     { ...nodes[0], isFocused: true },
     {
       id: "heading",
@@ -1150,10 +1150,10 @@ test("named navigation reaches a destination without changing keyboard focus", a
   });
   await page.addScriptTag({ url: "/accessibility-actions.js", type: "module" });
   await page.waitForFunction(() => !!window.accessibilityActions);
-  const targets: WebHostAccessibilityNode[] = [
+  const targets: HostWireAccessibilityNode[] = [
     { ...nodes[0], isFocused: true },
     ...["North", "South"].map(
-      (label, index): WebHostAccessibilityNode => ({
+      (label, index): HostWireAccessibilityNode => ({
         id: label,
         role: "group",
         label,
@@ -1195,10 +1195,10 @@ test("tabs expose panel relationships and manual arrow navigation with removal r
   await page.goto("/health");
   await page.addScriptTag({ url: "/accessibility-actions.js", type: "module" });
   await page.waitForFunction(() => !!window.accessibilityActions);
-  const tabs: WebHostAccessibilityNode[] = [
+  const tabs: HostWireAccessibilityNode[] = [
     { id: "tabs", role: "tabView", label: "Workspace", rect: [0, 0, 30, 1] },
     ...["Overview", "Details", "Unavailable"].map(
-      (label, index): WebHostAccessibilityNode => ({
+      (label, index): HostWireAccessibilityNode => ({
         id: `tab-${index}`,
         parentId: "tabs",
         role: "tab",
@@ -1270,7 +1270,7 @@ test("menus expose popup state, arrow navigation, nested scope and return target
   await page.goto("/health");
   await page.addScriptTag({ url: "/accessibility-actions.js", type: "module" });
   await page.waitForFunction(() => !!window.accessibilityActions);
-  const trigger: WebHostAccessibilityNode = {
+  const trigger: HostWireAccessibilityNode = {
     id: "menu-trigger",
     role: "button",
     label: "Commands",
@@ -1280,7 +1280,7 @@ test("menus expose popup state, arrow navigation, nested scope and return target
     value: { type: "boolean", value: false },
     properties: { popup: "menu", expanded: false, controls: [] },
   };
-  const open: WebHostAccessibilityNode[] = [
+  const open: HostWireAccessibilityNode[] = [
     {
       ...trigger,
       value: { type: "boolean", value: true },
@@ -1293,7 +1293,7 @@ test("menus expose popup state, arrow navigation, nested scope and return target
       properties: { labelledBy: [trigger.id] },
     },
     ...["Copy", "Paste", "Unavailable"].map(
-      (label, index): WebHostAccessibilityNode => ({
+      (label, index): HostWireAccessibilityNode => ({
         id: `item-${index}`,
         role: "menuItem",
         label,
@@ -1357,7 +1357,7 @@ test("nested menus keep arrow and dismissal scope inside the current popup", asy
   await page.goto("/health");
   await page.addScriptTag({ url: "/accessibility-actions.js", type: "module" });
   await page.waitForFunction(() => !!window.accessibilityActions);
-  const base: WebHostAccessibilityNode[] = [
+  const base: HostWireAccessibilityNode[] = [
     {
       id: "outer",
       role: "button",
@@ -1390,7 +1390,7 @@ test("nested menus keep arrow and dismissal scope inside the current popup", asy
   const more = page.getByRole("menuitem", { name: "More", exact: true });
   await more.focus();
   await more.press("ArrowRight");
-  const expanded: WebHostAccessibilityNode[] = [
+  const expanded: HostWireAccessibilityNode[] = [
     base[0],
     base[1],
     {
@@ -1405,7 +1405,7 @@ test("nested menus keep arrow and dismissal scope inside the current popup", asy
       properties: { labelledBy: ["more"] },
     },
     ...["First nested", "Last nested"].map(
-      (label, index): WebHostAccessibilityNode => ({
+      (label, index): HostWireAccessibilityNode => ({
         id: `nested-${index}`,
         parentId: "inner-menu",
         role: "menuItem",

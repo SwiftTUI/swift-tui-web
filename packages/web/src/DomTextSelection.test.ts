@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { DomTextSelection } from "./DomTextSelection.ts";
-import type { WebHostSurfaceFrame } from "./WebHostSurfaceTransport.ts";
+import type { HostWireFrame } from "./HostWireTransport.ts";
 
 test("structural groups and editable fields select, controls and link runs do not", () => {
-  const frame: WebHostSurfaceFrame = {
+  const frame: HostWireFrame = {
     version: 2,
     width: 30,
     height: 2,

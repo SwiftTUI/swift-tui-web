@@ -3,7 +3,7 @@ import {
   type CanvasSurfaceMetrics,
   CanvasSurfacePainter,
 } from "./CanvasSurfacePainter.ts";
-import { DomFocusPresentation } from "./DomFocusPresentation.ts";
+import { DomFocusIndicator } from "./DomFocusIndicator.ts";
 import {
   DOM_FONT_FAMILY,
   type DomFontOptions,
@@ -17,6 +17,16 @@ import {
 import { DomSurfacePainter } from "./DomSurfacePainter.ts";
 import { encodeGeometryControlMessage } from "./HostGeometryProtocol.ts";
 import { HostGeometrySession } from "./HostGeometrySession.ts";
+import type {
+  HostWireAccessibilityAnnouncement,
+  HostWireFocusIndicator,
+  HostWireFrame,
+  HostWireFrameDiagnosticRecord,
+  HostWireRuntimeIssue,
+  WebHostImagePayloadRequestHandler,
+  WebHostOutputSink,
+} from "./HostWireTransport.ts";
+import { encodeAccessibilityActionMessage } from "./HostWireTransport.ts";
 import {
   type CellLocation,
   InputEventEncoder,
@@ -45,16 +55,6 @@ import {
 } from "./SurfaceRenderer.ts";
 import { fontForStyle } from "./SurfaceTypography.ts";
 import type { WebHostSceneDescriptor } from "./WebHostSceneManifest.ts";
-import type {
-  WebHostAccessibilityAnnouncement,
-  WebHostFocusPresentation,
-  WebHostFrameDiagnosticRecord,
-  WebHostImagePayloadRequestHandler,
-  WebHostOutputSink,
-  WebHostRuntimeIssue,
-  WebHostSurfaceFrame,
-} from "./WebHostSurfaceTransport.ts";
-import { encodeAccessibilityActionMessage } from "./WebHostSurfaceTransport.ts";
 import {
   applyWebHostTerminalStyle,
   normalizeWebHostTerminalStyle,
@@ -106,7 +106,7 @@ export interface WebHostSurfacePaintedEvent {
    * the presenter), or `undefined` for a repaint requested before the first
    * frame arrived. A harness can tag decoded frames and join them here.
    */
-  frame: WebHostSurfaceFrame | undefined;
+  frame: HostWireFrame | undefined;
   /** `performance.now()` immediately after the presenter's paint returned. */
   paintedAt: number;
   /**
@@ -122,7 +122,7 @@ export interface WebHostSceneRuntimeOptions {
   style: WebHostTerminalStyle;
   bridge?: WebHostSceneBridge;
   onInput(chunk: Uint8Array): void;
-  onFrameDiagnostic?: (diagnostic: WebHostFrameDiagnosticRecord) => void;
+  onFrameDiagnostic?: (diagnostic: HostWireFrameDiagnosticRecord) => void;
   /**
    * Called after every completed presenter paint with the frame that was
    * applied. Diagnostic seam for input-to-presentation measurement; unset
@@ -273,7 +273,7 @@ export class WebHostSceneRuntime {
   private readonly bridge?: WebHostSceneBridge;
   private readonly onInput: (chunk: Uint8Array) => void;
   private readonly onFrameDiagnostic?: (
-    diagnostic: WebHostFrameDiagnosticRecord,
+    diagnostic: HostWireFrameDiagnosticRecord,
   ) => void;
   private readonly onSurfacePainted?: (
     event: WebHostSurfacePaintedEvent,
@@ -299,7 +299,7 @@ export class WebHostSceneRuntime {
     revision?: number;
     viewportRevision?: number;
   };
-  private domFocus?: DomFocusPresentation;
+  private domFocus?: DomFocusIndicator;
   private lastDomSurfaceSize?: { width: number; height: number };
   private domGeometry?: DomGeometryController;
   private readonly geometrySession = new HostGeometrySession();
@@ -349,8 +349,8 @@ export class WebHostSceneRuntime {
   private detachMetricObservers?: () => void;
   private nativePointerGesture = false;
   private detachInputHandlers?: () => void;
-  private syncTouchMoveListener?: (frame?: WebHostSurfaceFrame) => void;
-  private currentFrame?: WebHostSurfaceFrame;
+  private syncTouchMoveListener?: (frame?: HostWireFrame) => void;
+  private currentFrame?: HostWireFrame;
   private columns = 80;
   private rows = 24;
   private cellWidth = 8;
@@ -508,7 +508,7 @@ export class WebHostSceneRuntime {
       this.accessibilityTree.element,
       this.accessibilityTree.announcerElement,
     );
-    this.domFocus = new DomFocusPresentation(
+    this.domFocus = new DomFocusIndicator(
       this.terminalMount,
       () => this.nativePointerGesture || this.hasSurfaceSelection(),
     );
@@ -690,7 +690,7 @@ export class WebHostSceneRuntime {
       `${this.diagnosticText.textContent ?? ""}${text}`.slice(-16384);
   }
 
-  notifyRuntimeIssue(issue: WebHostRuntimeIssue): void {
+  notifyRuntimeIssue(issue: HostWireRuntimeIssue): void {
     if (this.disposed) return;
     if (issue.severity === "error") {
       console.error(issue.description);
@@ -704,7 +704,7 @@ export class WebHostSceneRuntime {
   }
 
   private recordFrameDiagnostic(
-    diagnostic: WebHostFrameDiagnosticRecord,
+    diagnostic: HostWireFrameDiagnosticRecord,
   ): void {
     this.onFrameDiagnostic?.(diagnostic);
   }
@@ -787,7 +787,7 @@ export class WebHostSceneRuntime {
 
   /** Decode every frame; DOM eligibility is checked again at paint time. */
   private presentSurface(
-    frame: WebHostSurfaceFrame,
+    frame: HostWireFrame,
     recoveredImagePayloadIds?: readonly string[],
   ): void {
     if (this.disposed) return;
@@ -833,7 +833,7 @@ export class WebHostSceneRuntime {
    * one. `prefersTextInput` is what the Android host uses to gate its IME;
    * embedders can drive virtual-keyboard or focus affordances from it.
    */
-  get focusPresentation(): WebHostFocusPresentation | undefined {
+  get focusPresentation(): HostWireFocusIndicator | undefined {
     const presentation = this.currentFrame?.focusPresentation;
     if (!presentation) {
       return undefined;
@@ -1791,8 +1791,8 @@ export class WebHostSceneRuntime {
   }
 
   private syncAccessibilityTree(
-    frame: WebHostSurfaceFrame | undefined,
-    announcements: readonly WebHostAccessibilityAnnouncement[],
+    frame: HostWireFrame | undefined,
+    announcements: readonly HostWireAccessibilityAnnouncement[],
   ): void {
     const tree = this.accessibilityTree;
     if (!tree || !frame) {

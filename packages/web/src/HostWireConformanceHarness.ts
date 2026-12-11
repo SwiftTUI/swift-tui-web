@@ -8,16 +8,16 @@ import type {
 } from "./ConformanceFixtureLoader.ts";
 import { DomSurfacePainter } from "./DomSurfacePainter.ts";
 import {
+  type HostWireFrame,
+  type HostWireResyncRequest,
+  type HostWireStyle,
+  WebHostOutputDecoder,
+} from "./HostWireTransport.ts";
+import {
   canvasSurfacePainterConformanceControl,
   domSurfacePainterConformanceControl,
 } from "./SurfacePainterConformanceControl.ts";
 import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
-import {
-  WebHostOutputDecoder,
-  type WebHostResyncRequest,
-  type WebHostSurfaceFrame,
-  type WebHostSurfaceStyle,
-} from "./WebHostSurfaceTransport.ts";
 import { normalizeWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
 export interface WebConformanceObservation {
@@ -42,7 +42,7 @@ export async function runWebConformanceFixture(
       `${fixture.entry.scenario}: runner ${runner} is not applicable`,
     );
   }
-  const environment = new WebSurfaceConformanceEnvironment(runner);
+  const environment = new HostWireConformanceEnvironment(runner);
   const observations: WebConformanceObservation[] = [];
   try {
     for (let index = 0; index < fixture.steps.length; index += 1) {
@@ -138,13 +138,13 @@ interface DecodePlan {
   nextIndex: number;
 }
 
-class WebSurfaceConformanceEnvironment {
+class HostWireConformanceEnvironment {
   private decoder = new WebHostOutputDecoder();
   private canvasPainter?: CanvasSurfacePainter;
   private domPainter?: DomSurfacePainter;
-  private currentFrame?: WebHostSurfaceFrame;
+  private currentFrame?: HostWireFrame;
   private readonly decodePlans = new Map<string, DecodePlan>();
-  private readonly resyncRequests: WebHostResyncRequest[] = [];
+  private readonly resyncRequests: HostWireResyncRequest[] = [];
   private redrawRequested = false;
   private fixtureFailure?: Error;
   private fakeDOM?: FakeDOMInstallation;
@@ -347,7 +347,7 @@ class WebSurfaceConformanceEnvironment {
 }
 
 function structuredRows(
-  frame: WebHostSurfaceFrame | undefined,
+  frame: HostWireFrame | undefined,
 ): ConformanceGridRow[] {
   if (!frame) {
     return [];
@@ -366,9 +366,7 @@ function structuredRows(
   return rows;
 }
 
-function styleRuns(
-  frame: WebHostSurfaceFrame | undefined,
-): ConformanceStyleRun[] {
+function styleRuns(frame: HostWireFrame | undefined): ConformanceStyleRun[] {
   if (!frame) {
     return [];
   }
@@ -402,7 +400,7 @@ function styleRuns(
   return runs;
 }
 
-function canonicalStyle(style: WebHostSurfaceStyle): Record<string, unknown> {
+function canonicalStyle(style: HostWireStyle): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(style)
       .filter(([, value]) => value !== undefined)

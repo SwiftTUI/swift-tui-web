@@ -1,7 +1,7 @@
 import {
   DomSurfacePainter,
+  type HostWireCell,
   normalizeWebHostTerminalStyle,
-  type WebHostSurfaceCell,
 } from "../dist/index.js";
 
 const mount = document.createElement("div");
@@ -9,7 +9,7 @@ mount.id = "typography";
 document.body.replaceChildren(mount);
 const painter = new DomSurfacePainter();
 painter.attach(mount);
-const samples: WebHostSurfaceCell[] = [
+const samples: HostWireCell[] = [
   [0, "A", 1, 0],
   [1, " ", 1, 0],
   [2, "e\u0301", 1, 0],
@@ -34,7 +34,7 @@ const api = {
     const cw = Math.ceil(size * 0.6),
       ch = Math.ceil(size * 1.5);
     mount.style.cssText = `width:${cw * 201}px;height:${ch * 5}px`;
-    const row = samples.map((cell) => [...cell] as WebHostSurfaceCell);
+    const row = samples.map((cell) => [...cell] as HostWireCell);
     if (replacement) row.splice(3, 1, [3, "n", 1, 0]);
     painter.paint(
       {

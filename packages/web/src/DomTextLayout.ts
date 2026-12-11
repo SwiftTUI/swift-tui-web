@@ -1,12 +1,9 @@
 import type { DomParagraphs } from "./DomParagraphs.ts";
 import type { DomTextSelection } from "./DomTextSelection.ts";
 import { type DomTextSpacing, readDomTextSpacing } from "./DomTextSpacing.ts";
+import type { HostWireCell, HostWireFrame } from "./HostWireTransport.ts";
 import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import { fontForStyle } from "./SurfaceTypography.ts";
-import type {
-  WebHostSurfaceCell,
-  WebHostSurfaceFrame,
-} from "./WebHostSurfaceTransport.ts";
 
 /** ASCII may flow within an allocated run; fallback clusters keep independent origins. */
 export function naturalText(text: string, span: number): boolean {
@@ -156,12 +153,12 @@ export class DomTextLayout {
   }
 
   prepare(
-    frame: WebHostSurfaceFrame,
+    frame: HostWireFrame,
     metrics: SurfaceMetrics,
     linkedRows: Set<number>,
     selection: DomTextSelection,
     paragraphs?: DomParagraphs,
-  ): WebHostSurfaceCell[][] {
+  ): HostWireCell[][] {
     // A local ruler accounts for ancestor transforms, CSS zoom and browser zoom.
     // Read before patches; font/configuration changes are the only two-stage measurement.
     const scale = this.ruler.getBoundingClientRect().width / 1024 || 1;
@@ -189,7 +186,7 @@ export class DomTextLayout {
       this.config = config;
     }
     const rows = frame.rows.map((cells, y) => {
-      const spaced: WebHostSurfaceCell[] = [];
+      const spaced: HostWireCell[] = [];
       let end = 0;
       for (const cell of cells) {
         if (cell[0] > end)
@@ -204,11 +201,11 @@ export class DomTextLayout {
           frame.width - end,
           -1,
         ]);
-      const result: WebHostSurfaceCell[] = [];
+      const result: HostWireCell[] = [];
       const allocated = spaced.flatMap((cell) =>
         this.hasUserSpacing && naturalText(cell[1], cell[2])
           ? [...cell[1]].map(
-              (text, index): WebHostSurfaceCell => [
+              (text, index): HostWireCell => [
                 cell[0] + index,
                 text,
                 1,

@@ -1,16 +1,16 @@
 import { expect, spyOn, test } from "bun:test";
 import { duplicateAccessibilityFrames } from "../test-support/DuplicateAccessibilityFrames.ts";
+import {
+  encodePasteInputMessage,
+  encodeResyncControlMessage,
+  type WebHostOutputSink,
+} from "./HostWireTransport.ts";
 import { ManualAnimationFrameScheduler } from "./ManualAnimationFrameScheduler.ts";
 import {
   WebHostSceneRuntime,
   type WebHostSurfacePaintedEvent,
   type WheelMode,
 } from "./WebHostSceneRuntime.ts";
-import {
-  encodePasteInputMessage,
-  encodeResyncControlMessage,
-  type WebHostOutputSink,
-} from "./WebHostSurfaceTransport.ts";
 import { transportFixture } from "./WebHostTestFixtures.ts";
 import {
   BrowserWASIBridge,
@@ -64,9 +64,7 @@ test.each(["error", "warning"] as const)(
       );
       expect(log).toHaveBeenCalledWith(issue.description);
 
-      bridge.stdout.write(
-        encoder.encode(transportFixture("web-surface-styled")),
-      );
+      bridge.stdout.write(encoder.encode(transportFixture("host-wire-styled")));
       expect(
         fillTextOperations(dom.canvases[0]!.context, "A").length,
       ).toBeGreaterThan(0);
@@ -142,7 +140,7 @@ test("runtime draws decoded surface frames into the canvas", async () => {
     const context = canvas.context;
 
     context.operations = [];
-    bridge.stdout.write(encoder.encode(transportFixture("web-surface-styled")));
+    bridge.stdout.write(encoder.encode(transportFixture("host-wire-styled")));
 
     expect(canvas.width).toBe(200);
     expect(canvas.height).toBe(216);
@@ -1344,7 +1342,7 @@ test("unknown accessibility tokens preserve rendering and apply consumer default
     context.operations = [];
 
     bridge.stdout.write(
-      encoder.encode(transportFixture("web-surface-open-world-tokens")),
+      encoder.encode(transportFixture("host-wire-open-world-tokens")),
     );
 
     expect(fillTextOperations(context, "A")).toHaveLength(1);
@@ -2107,7 +2105,7 @@ test("a desktop client declares nothing, because absence already means desktop",
   }
 });
 
-test("runtime maps browser input events to web-surface messages", async () => {
+test("runtime maps browser input events to host-wire messages", async () => {
   const dom = installFakeDOM();
   try {
     const inputs: string[] = [];
@@ -4996,7 +4994,7 @@ test("dom renderer mounts a DOM surface and renders decoded frames as text eleme
     );
     expect(surface.getAttribute("aria-hidden")).toBe("true");
 
-    bridge.stdout.write(encoder.encode(transportFixture("web-surface-styled")));
+    bridge.stdout.write(encoder.encode(transportFixture("host-wire-styled")));
 
     // Frame is 4x2 at cellWidth 10 and cellHeight 27 from the CSS-probe fake.
     expect(surface.style.width).toBe("40px");

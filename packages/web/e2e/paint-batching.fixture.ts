@@ -1,10 +1,10 @@
 import {
   BrowserWASIBridge,
+  type HostWireCell,
+  type HostWireFrame,
   type WebHostPaintScheduling,
   type WebHostPaintStatistics,
   WebHostSceneRuntime,
-  type WebHostSurfaceCell,
-  type WebHostSurfaceFrame,
 } from "../dist/index.js";
 
 /**
@@ -75,7 +75,7 @@ interface Scene {
   /** Milliseconds spent inside animation-frame paint callbacks so far. */
   readonly paintMs: number;
   present(
-    frame: Omit<WebHostSurfaceFrame, "version" | "width" | "height" | "styles">,
+    frame: Omit<HostWireFrame, "version" | "width" | "height" | "styles">,
   ): void;
   dispose(): void;
 }
@@ -190,11 +190,11 @@ function filledRows(
   width: number,
   height: number,
   glyph: (x: number, y: number) => string,
-): WebHostSurfaceCell[][] {
+): HostWireCell[][] {
   return Array.from({ length: height }, (_, y) =>
     Array.from(
       { length: width },
-      (_, x): WebHostSurfaceCell => [x, glyph(x, y), 1, 0],
+      (_, x): HostWireCell => [x, glyph(x, y), 1, 0],
     ),
   );
 }
@@ -321,10 +321,10 @@ window.runPaintInputJourney = async () => {
     },
   });
   try {
-    const rowOfLetters = (letter: string): WebHostSurfaceCell[] =>
+    const rowOfLetters = (letter: string): HostWireCell[] =>
       Array.from(
         { length: INPUT_GRID_WIDTH },
-        (_, x): WebHostSurfaceCell => [x, letter, 1, 0],
+        (_, x): HostWireCell => [x, letter, 1, 0],
       );
     scene.present({
       gen: 1,

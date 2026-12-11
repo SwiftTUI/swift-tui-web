@@ -19,7 +19,7 @@ import { WireJSONAdmission } from "./HostWireJSON.ts";
 
 import { isGeometryRevision } from "./HostGeometryProtocol.ts";
 import {
-  fitsSurfaceBudget,
+  fitsHostWireBudget,
   fitsUTF8,
   HOST_WIRE_MAX_METADATA_ENTRIES,
   HOST_WIRE_MAX_RECORD_BYTES,
@@ -35,16 +35,16 @@ const streamingDecodeOptions: TextDecodeOptions = Object.freeze({
   stream: true,
 });
 
-export interface WebHostSurfaceStyle {
+export interface HostWireStyle {
   fg?: string;
   bg?: string;
   em?: number;
-  underline?: WebHostSurfaceLineStyle;
-  strikethrough?: WebHostSurfaceLineStyle;
+  underline?: HostWireLineStyle;
+  strikethrough?: HostWireLineStyle;
   opacity?: number;
 }
 
-export interface WebHostSurfaceLineStyle {
+export interface HostWireLineStyle {
   pattern:
     | "solid"
     | "dot"
@@ -56,27 +56,27 @@ export interface WebHostSurfaceLineStyle {
   color?: string;
 }
 
-export type WebHostSurfaceCell = [
+export type HostWireCell = [
   x: number,
   text: string,
   span: number,
   styleIndex: number,
 ];
 
-export type WebHostSurfaceRect = [
+export type HostWireRect = [
   x: number,
   y: number,
   width: number,
   height: number,
 ];
 
-export type WebHostSurfaceSize = [width: number, height: number];
+export type HostWireSize = [width: number, height: number];
 
-export type WebHostAccessibilityPoint = [x: number, y: number];
+export type HostWireAccessibilityPoint = [x: number, y: number];
 
-export type WebHostAccessibilityLiveRegion = string;
+export type HostWireAccessibilityLiveRegion = string;
 
-export type WebHostAccessibilityActionKind =
+export type HostWireAccessibilityActionKind =
   | "focus"
   | "accessibilityFocus"
   | "accessibilityBlur"
@@ -88,19 +88,19 @@ export type WebHostAccessibilityActionKind =
   | "selectText"
   | "custom";
 
-export type WebHostAccessibilityValue =
+export type HostWireAccessibilityValue =
   | { type: "boolean"; value: boolean }
   | { type: "number"; value: number }
   | { type: "text"; value: string };
 
-export type WebHostAccessibilityAction =
+export type HostWireAccessibilityAction =
   | {
       action: Exclude<
-        WebHostAccessibilityActionKind,
+        HostWireAccessibilityActionKind,
         "setValue" | "custom" | "editText" | "selectText"
       >;
     }
-  | { action: "setValue"; value: WebHostAccessibilityValue }
+  | { action: "setValue"; value: HostWireAccessibilityValue }
   | { action: "custom"; name: string }
   | {
       action: "editText" | "selectText";
@@ -128,7 +128,7 @@ function escapedAccessibilityField(
 
 export function encodeAccessibilityActionMessage(
   target: string,
-  request: WebHostAccessibilityAction,
+  request: HostWireAccessibilityAction,
   requestID?: string,
 ): Uint8Array {
   const encodedTarget = escapedAccessibilityField(target, "target", true);
@@ -208,12 +208,12 @@ export function encodeAccessibilityActionMessage(
 }
 
 /** An app-origin semantic focus request, applied once per session generation. */
-export interface WebHostAccessibilityFocusPresentation {
+export interface HostWireAccessibilityFocusRequest {
   generation: string;
   target?: string;
 }
 
-export interface WebHostAccessibilityActionResponse {
+export interface HostWireAccessibilityActionResponse {
   requestID: string;
   target: string;
   result:
@@ -226,7 +226,7 @@ export interface WebHostAccessibilityActionResponse {
 }
 
 /** Additive widget semantics. Omitted fields retain the legacy presentation. */
-export interface WebHostAccessibilityProperties {
+export interface HostWireAccessibilityProperties {
   selected?: boolean;
   expanded?: boolean;
   popup?: "menu" | "listbox" | "tree" | "grid" | "dialog";
@@ -259,45 +259,45 @@ export interface WebHostAccessibilityProperties {
   activeDescendant?: string;
 }
 
-export interface WebHostAccessibilityNode {
+export interface HostWireAccessibilityNode {
   /** The primitive's default link opener may be handled by this browser. */
   opensLink?: boolean;
   customActions?: string[];
-  selection?: WebHostAccessibilitySelection;
+  selection?: HostWireAccessibilitySelection;
   /** Directed UTF-16 selection [anchor, head]; never published for secure fields. */
   textSelection?: [number, number];
-  properties?: WebHostAccessibilityProperties;
+  properties?: HostWireAccessibilityProperties;
   /** Opaque token for one live control in this scene; absent on older runtimes. */
   actionTarget?: string;
-  actions?: WebHostAccessibilityActionKind[];
+  actions?: HostWireAccessibilityActionKind[];
   isEnabled?: boolean;
-  value?: WebHostAccessibilityValue;
+  value?: HostWireAccessibilityValue;
   valueMin?: number;
   valueMax?: number;
   valueStep?: number;
   id: string;
   parentId?: string;
-  rect: WebHostSurfaceRect;
+  rect: HostWireRect;
   role: string;
   label?: string;
   hint?: string;
   /** omitted when false */
   hidden?: boolean;
-  liveRegion?: WebHostAccessibilityLiveRegion;
-  cursorAnchor?: WebHostAccessibilityPoint;
+  liveRegion?: HostWireAccessibilityLiveRegion;
+  cursorAnchor?: HostWireAccessibilityPoint;
   isFocused?: boolean;
   isAccessibilityFocused?: boolean;
   navigationCategories?: string[];
 }
 
-export interface WebHostAccessibilitySelection {
+export interface HostWireAccessibilitySelection {
   presentation: "menu" | "list" | "radioGroup" | "segmented";
   options: {
     id: string;
     label: string;
     isEnabled: boolean;
     /** Visible option route in scene cells; absent on older producers. */
-    rect?: WebHostSurfaceRect;
+    rect?: HostWireRect;
   }[];
 }
 
@@ -305,37 +305,30 @@ export interface WebHostAccessibilitySelection {
  * One hyperlink run within a row: [x, spanWidth, linkTargetIndex]. The index
  * points into the frame's deduplicated `linkTargets` table.
  */
-export type WebHostSurfaceLinkRun = [
-  x: number,
-  span: number,
-  targetIndex: number,
-];
+export type HostWireLinkRun = [x: number, span: number, targetIndex: number];
 
 /** Hyperlink runs for one row: [rowIndex, runs]. */
-export type WebHostSurfaceLinkRow = [
-  row: number,
-  runs: WebHostSurfaceLinkRun[],
-];
+export type HostWireLinkRow = [row: number, runs: HostWireLinkRun[]];
 
-export type WebHostFocusSemantics = string;
+export type HostWireFocusSemantics = string;
 
 /**
- * The settled focus presentation for a committed frame — the same derivation
+ * The settled focus indicator for a committed frame — the same derivation
  * the Android host consumes (`prefersTextInput` gates its IME).
  */
-export interface WebHostFocusPresentation {
+export interface HostWireFocusIndicator {
   focusedIdentity?: string;
-  semantics: WebHostFocusSemantics;
+  semantics: HostWireFocusSemantics;
   prefersTextInput: boolean;
   hasFocusedRegion: boolean;
 }
 
-export interface WebHostAccessibilityAnnouncement {
+export interface HostWireAccessibilityAnnouncement {
   message: string;
-  politeness: WebHostAccessibilityLiveRegion;
+  politeness: HostWireAccessibilityLiveRegion;
 }
 
-export type WebHostSurfaceImageFormat = string;
+export type HostWireImageFormat = string;
 
 /**
  * Reports locally unresolved image IDs to a recovery-capable host. The first
@@ -347,27 +340,27 @@ export type WebHostImagePayloadRequestHandler =
   | ((ids: readonly string[]) => readonly string[])
   | ((ids: readonly string[]) => void);
 
-export interface WebHostSurfaceImage {
+export interface HostWireImage {
   id: string;
-  format: WebHostSurfaceImageFormat;
-  bounds: WebHostSurfaceRect;
-  visibleBounds: WebHostSurfaceRect;
+  format: HostWireImageFormat;
+  bounds: HostWireRect;
+  visibleBounds: HostWireRect;
   scalingMode: string;
   /** Effective placement alpha. Absent on legacy records and therefore 1. */
   opacity?: number;
-  pixelSize?: WebHostSurfaceSize;
+  pixelSize?: HostWireSize;
   dataBase64?: string;
 }
 
-export type WebHostSurfaceDamageRange = [start: number, end: number];
+export type HostWireDamageRange = [start: number, end: number];
 
-export type WebHostSurfaceDamageTextRow = [
+export type HostWireDamageTextRow = [
   row: number,
-  ranges: WebHostSurfaceDamageRange[],
+  ranges: HostWireDamageRange[],
 ];
 
-export interface WebHostSurfaceDamage {
-  textRows: WebHostSurfaceDamageTextRow[];
+export interface HostWireDamage {
+  textRows: HostWireDamageTextRow[];
   requiresFullTextRepaint: boolean;
   requiresFullGraphicsReplay: boolean;
 }
@@ -380,24 +373,24 @@ export interface WebHostSurfaceDamage {
  * the viewport `rect`, mirroring SwiftTUI's
  * `min(max(0, offset), max(0, content - viewport))` clamp.
  */
-export interface WebHostScrollRegion {
+export interface HostWireScrollRegion {
   /** identity path — same key space as accessibility node ids */
   id: string;
   /** viewport rect in cells: [x, y, width, height] */
-  rect: WebHostSurfaceRect;
+  rect: HostWireRect;
   /** current clamped scroll offset in cells: [x, y] */
-  offset: WebHostAccessibilityPoint;
+  offset: HostWireAccessibilityPoint;
   /** total content size in cells: [width, height] */
-  content: WebHostSurfaceSize;
+  content: HostWireSize;
 }
 
 /** Visible bounds of an explicitly authored Text paragraph, with no duplicated text. */
-export interface WebHostParagraph {
+export interface HostWireParagraph {
   id: string;
-  rect: WebHostSurfaceRect;
+  rect: HostWireRect;
 }
 
-export interface WebHostSurfaceFrame {
+export interface HostWireFrame {
   version: 1 | 2;
   epoch?: number;
   gen?: number;
@@ -408,28 +401,28 @@ export interface WebHostSurfaceFrame {
   viewportRevision?: number;
   width: number;
   height: number;
-  styles: Array<WebHostSurfaceStyle | null>;
-  rows: WebHostSurfaceCell[][];
-  images?: WebHostSurfaceImage[];
-  damage?: WebHostSurfaceDamage;
-  accessibilityTree?: WebHostAccessibilityNode[];
-  accessibilityActionResponse?: WebHostAccessibilityActionResponse;
-  accessibilityFocusRequest?: WebHostAccessibilityFocusPresentation;
-  accessibilityAnnouncements?: WebHostAccessibilityAnnouncement[];
-  scrollRegions?: WebHostScrollRegion[];
+  styles: Array<HostWireStyle | null>;
+  rows: HostWireCell[][];
+  images?: HostWireImage[];
+  damage?: HostWireDamage;
+  accessibilityTree?: HostWireAccessibilityNode[];
+  accessibilityActionResponse?: HostWireAccessibilityActionResponse;
+  accessibilityFocusRequest?: HostWireAccessibilityFocusRequest;
+  accessibilityAnnouncements?: HostWireAccessibilityAnnouncement[];
+  scrollRegions?: HostWireScrollRegion[];
   /** Visible cells whose hit target captures a drag independently of scrolling. */
-  dragRegions?: WebHostSurfaceRect[];
-  paragraphs?: WebHostParagraph[];
-  links?: WebHostSurfaceLinkRow[];
+  dragRegions?: HostWireRect[];
+  paragraphs?: HostWireParagraph[];
+  links?: HostWireLinkRow[];
   linkTargets?: string[];
-  focusPresentation?: WebHostFocusPresentation;
+  focusPresentation?: HostWireFocusIndicator;
   preferredGridWidth?: number;
   preferredGridHeight?: number;
 }
 
-export type WebHostSurfaceDeltaRow = [row: number, cells: WebHostSurfaceCell[]];
+export type HostWireDeltaRow = [row: number, cells: HostWireCell[]];
 
-export interface WebHostSurfaceDeltaFrame {
+export interface HostWireDeltaFrame {
   version: 3;
   encoding: "delta";
   epoch?: number;
@@ -446,7 +439,7 @@ export interface WebHostSurfaceDeltaFrame {
    * of this array is table index `stylesBase + i`. Absent `stylesBase`, the
    * complete accumulated table, as deployed decoders expect.
    */
-  styles: Array<WebHostSurfaceStyle | null>;
+  styles: Array<HostWireStyle | null>;
   /**
    * Where `styles` splices onto the retained table. Present only when the
    * client declared `styleAppend`, which is why it is negotiated rather than
@@ -454,25 +447,25 @@ export interface WebHostSurfaceDeltaFrame {
    * mis-indexes every style in the record.
    */
   stylesBase?: number;
-  deltaRows: WebHostSurfaceDeltaRow[];
-  images?: WebHostSurfaceImage[];
-  damage?: WebHostSurfaceDamage;
-  accessibilityTree?: WebHostAccessibilityNode[];
-  accessibilityActionResponse?: WebHostAccessibilityActionResponse;
-  accessibilityFocusRequest?: WebHostAccessibilityFocusPresentation;
-  accessibilityAnnouncements?: WebHostAccessibilityAnnouncement[];
-  scrollRegions?: WebHostScrollRegion[];
+  deltaRows: HostWireDeltaRow[];
+  images?: HostWireImage[];
+  damage?: HostWireDamage;
+  accessibilityTree?: HostWireAccessibilityNode[];
+  accessibilityActionResponse?: HostWireAccessibilityActionResponse;
+  accessibilityFocusRequest?: HostWireAccessibilityFocusRequest;
+  accessibilityAnnouncements?: HostWireAccessibilityAnnouncement[];
+  scrollRegions?: HostWireScrollRegion[];
   /** Visible cells whose hit target captures a drag independently of scrolling. */
-  dragRegions?: WebHostSurfaceRect[];
-  paragraphs?: WebHostParagraph[];
-  links?: WebHostSurfaceLinkRow[];
+  dragRegions?: HostWireRect[];
+  paragraphs?: HostWireParagraph[];
+  links?: HostWireLinkRow[];
   linkTargets?: string[];
-  focusPresentation?: WebHostFocusPresentation;
+  focusPresentation?: HostWireFocusIndicator;
   preferredGridWidth?: number;
   preferredGridHeight?: number;
 }
 
-export interface WebHostRuntimeIssue {
+export interface HostWireRuntimeIssue {
   severity: "warning" | "error";
   code: string;
   message: string;
@@ -481,24 +474,24 @@ export interface WebHostRuntimeIssue {
   source?: string;
 }
 
-export interface WebHostFrameDiagnosticRecord {
+export interface HostWireFrameDiagnosticRecord {
   format: "swift-tui-frame-diagnostics-v1";
   header: string[];
   fields: string[];
 }
 
 export type WebHostOutputRecord =
-  | { type: "surface"; frame: WebHostSurfaceFrame }
+  | { type: "surface"; frame: HostWireFrame }
   | { type: "clipboard"; text: string }
-  | { type: "runtimeIssue"; issue: WebHostRuntimeIssue }
-  | { type: "frameDiagnostic"; diagnostic: WebHostFrameDiagnosticRecord }
+  | { type: "runtimeIssue"; issue: HostWireRuntimeIssue }
+  | { type: "frameDiagnostic"; diagnostic: HostWireFrameDiagnosticRecord }
   | {
       type: "surfaceDropped";
       reason: "noBaseline" | "staleBaseline" | "budgetExceeded";
     }
   | { type: "text"; text: string };
 
-export type WebHostResyncRequest =
+export type HostWireResyncRequest =
   | { scope: "keyframe" }
   | { scope: "images"; ids?: string[] };
 
@@ -506,12 +499,12 @@ export interface WebHostOutputSink {
   /** Invalidates presentation/input correlation when a transport connection ends. */
   resetSurfaceSession?(): void;
   presentSurface(
-    frame: WebHostSurfaceFrame,
+    frame: HostWireFrame,
     recoveredImagePayloadIds?: readonly string[],
   ): void;
   writeClipboard?(text: string): void | Promise<void>;
-  notifyRuntimeIssue?(issue: WebHostRuntimeIssue): void;
-  recordFrameDiagnostic?(diagnostic: WebHostFrameDiagnosticRecord): void;
+  notifyRuntimeIssue?(issue: HostWireRuntimeIssue): void;
+  recordFrameDiagnostic?(diagnostic: HostWireFrameDiagnosticRecord): void;
   writeOutput?(text: string): void;
   writeError?(text: string): void;
 }
@@ -567,7 +560,7 @@ export function isWebHostImageRecoveryId(id: string): boolean {
  * diagnostic — silent version skew is the failure mode this guards against
  * (F57).
  */
-export const SUPPORTED_SURFACE_VERSION = 3;
+export const SUPPORTED_HOST_WIRE_VERSION = 3;
 
 export class WebHostOutputDecoder {
   private readonly jsonAdmission = new WireJSONAdmission();
@@ -575,7 +568,7 @@ export class WebHostOutputDecoder {
   private bufferedText = "";
   private bufferedBytes = 0;
   private discardingLine = false;
-  private lastSurfaceFrame?: WebHostSurfaceFrame;
+  private lastSurfaceFrame?: HostWireFrame;
   private lastEpoch?: number;
   private lastGen?: number;
   private lastPresentedEpoch?: number;
@@ -665,7 +658,7 @@ export class WebHostOutputDecoder {
 
   takeResyncRequest(
     maximumEncodedBytes?: number,
-  ): WebHostResyncRequest | undefined {
+  ): HostWireResyncRequest | undefined {
     if (this.keyframeResyncPending) {
       this.keyframeResyncPending = false;
       return { scope: "keyframe" };
@@ -733,7 +726,7 @@ export class WebHostOutputDecoder {
    * so presenters can open exactly one fresh local decode generation even when
    * content-addressed retransmission uses identical bytes.
    */
-  prepareToPresentSurface(frame: WebHostSurfaceFrame): readonly string[] {
+  prepareToPresentSurface(frame: HostWireFrame): readonly string[] {
     if (this.imageResyncOutstandingIds.size === 0) {
       if (frame.epoch !== undefined) this.lastPresentedEpoch = frame.epoch;
       return noRecoveredImagePayloads;
@@ -741,7 +734,7 @@ export class WebHostOutputDecoder {
     return this.preparePendingImageRepairs(frame);
   }
 
-  private preparePendingImageRepairs(frame: WebHostSurfaceFrame): string[] {
+  private preparePendingImageRepairs(frame: HostWireFrame): string[] {
     const recoveredImagePayloadIds: string[] = [];
     // Deleting on arrival both deduplicates the result and retires the request.
     // No temporary set is needed, and later duplicate placements are harmless.
@@ -776,7 +769,7 @@ export class WebHostOutputDecoder {
     return recoveredImagePayloadIds.sort();
   }
 
-  resyncRequestDeliveryFailed(request: WebHostResyncRequest): void {
+  resyncRequestDeliveryFailed(request: HostWireResyncRequest): void {
     if (request.scope === "keyframe") {
       if (this.keyframeResyncOutstanding) {
         this.keyframeResyncPending = true;
@@ -806,7 +799,7 @@ export class WebHostOutputDecoder {
         const record = JSON.parse(
           line.slice(`${recordPrefix}clipboard:`.length),
         );
-        if (isWebHostClipboardRecord(record)) {
+        if (isHostWireClipboardRecord(record)) {
           return { type: "clipboard", text: record.text };
         }
       } catch {
@@ -821,7 +814,7 @@ export class WebHostOutputDecoder {
         const record = JSON.parse(
           line.slice(`${recordPrefix}runtimeIssue:`.length),
         );
-        if (isWebHostRuntimeIssue(record)) {
+        if (isHostWireRuntimeIssue(record)) {
           return { type: "runtimeIssue", issue: record };
         }
       } catch {
@@ -836,7 +829,7 @@ export class WebHostOutputDecoder {
         const record = JSON.parse(
           line.slice(`${recordPrefix}frameDiagnostic:`.length),
         );
-        if (isWebHostFrameDiagnosticRecord(record)) {
+        if (isHostWireFrameDiagnosticRecord(record)) {
           return { type: "frameDiagnostic", diagnostic: record };
         }
       } catch {
@@ -852,17 +845,17 @@ export class WebHostOutputDecoder {
 
     try {
       const frame = JSON.parse(line.slice(`${recordPrefix}surface:`.length));
-      if (declaresNewerSurfaceVersion(frame)) {
+      if (declaresUnsupportedHostWireVersion(frame)) {
         return {
           type: "runtimeIssue",
           issue: {
             severity: "error",
             code: "surface.unsupportedVersion",
-            message: `SwiftTUI surface version ${frame.version} is newer than the supported ${SUPPORTED_SURFACE_VERSION}`,
+            message: `SwiftTUI surface version ${frame.version} is newer than the supported ${SUPPORTED_HOST_WIRE_VERSION}`,
             description:
               "The app emitted a surface record with version " +
               `${frame.version}, but this @swifttui/web runtime understands ` +
-              `versions up to ${SUPPORTED_SURFACE_VERSION}. Update @swifttui/web ` +
+              `versions up to ${SUPPORTED_HOST_WIRE_VERSION}. Update @swifttui/web ` +
               "to render it.",
           },
         };
@@ -880,8 +873,8 @@ export class WebHostOutputDecoder {
             frame.accessibilityActionResponse.requestID,
           );
       }
-      if (isWebHostSurfaceFrame(frame)) {
-        if (!fitsSurfaceBudget(frame)) return this.refuseBudget();
+      if (isHostWireFrame(frame)) {
+        if (!fitsHostWireBudget(frame)) return this.refuseBudget();
         this.lastSurfaceFrame = frame;
         this.lastEpoch = frame.epoch;
         this.lastGen = frame.gen;
@@ -889,8 +882,8 @@ export class WebHostOutputDecoder {
         this.keyframeResyncPending = false;
         return { type: "surface", frame };
       }
-      if (isWebHostSurfaceDeltaFrame(frame)) {
-        if (!fitsSurfaceBudget(frame)) return this.refuseBudget();
+      if (isHostWireDeltaFrame(frame)) {
+        if (!fitsHostWireBudget(frame)) return this.refuseBudget();
         const carriesDeliveryStamps =
           frame.epoch !== undefined ||
           frame.gen !== undefined ||
@@ -969,8 +962,8 @@ export class WebHostOutputDecoder {
   }
 
   private materializeDeltaFrame(
-    frame: WebHostSurfaceDeltaFrame,
-  ): WebHostSurfaceFrame | undefined {
+    frame: HostWireDeltaFrame,
+  ): HostWireFrame | undefined {
     const baseline = this.lastSurfaceFrame;
     if (!baseline) {
       return undefined;
@@ -1027,9 +1020,9 @@ export class WebHostOutputDecoder {
    * the record and asking for a keyframe.
    */
   private materializeDeltaStyles(
-    frame: WebHostSurfaceDeltaFrame,
-    baseline: WebHostSurfaceFrame,
-  ): Array<WebHostSurfaceStyle | null> | undefined {
+    frame: HostWireDeltaFrame,
+    baseline: HostWireFrame,
+  ): Array<HostWireStyle | null> | undefined {
     if (frame.stylesBase === undefined) {
       return frame.styles;
     }
@@ -1081,7 +1074,7 @@ function boundedImageResyncIds(
   return { ids, rejectedIds };
 }
 
-function declaresNewerSurfaceVersion(
+function declaresUnsupportedHostWireVersion(
   value: unknown,
 ): value is { version: number } {
   if (!value || typeof value !== "object") {
@@ -1091,11 +1084,11 @@ function declaresNewerSurfaceVersion(
   return (
     typeof version === "number" &&
     Number.isSafeInteger(version) &&
-    version > SUPPORTED_SURFACE_VERSION
+    version > SUPPORTED_HOST_WIRE_VERSION
   );
 }
 
-function isWebHostClipboardRecord(value: unknown): value is { text: string } {
+function isHostWireClipboardRecord(value: unknown): value is { text: string } {
   return (
     !!value &&
     typeof value === "object" &&
@@ -1103,11 +1096,11 @@ function isWebHostClipboardRecord(value: unknown): value is { text: string } {
   );
 }
 
-function isWebHostRuntimeIssue(value: unknown): value is WebHostRuntimeIssue {
+function isHostWireRuntimeIssue(value: unknown): value is HostWireRuntimeIssue {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const record = value as Partial<WebHostRuntimeIssue>;
+  const record = value as Partial<HostWireRuntimeIssue>;
   return (
     (record.severity === "warning" || record.severity === "error") &&
     typeof record.code === "string" &&
@@ -1118,13 +1111,13 @@ function isWebHostRuntimeIssue(value: unknown): value is WebHostRuntimeIssue {
   );
 }
 
-function isWebHostFrameDiagnosticRecord(
+function isHostWireFrameDiagnosticRecord(
   value: unknown,
-): value is WebHostFrameDiagnosticRecord {
+): value is HostWireFrameDiagnosticRecord {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const record = value as Partial<WebHostFrameDiagnosticRecord>;
+  const record = value as Partial<HostWireFrameDiagnosticRecord>;
   return (
     record.format === "swift-tui-frame-diagnostics-v1" &&
     Array.isArray(record.header) &&
@@ -1173,7 +1166,7 @@ export function encodeCapabilitiesControlMessage(): Uint8Array {
   // Capabilities are named feature bits. The retired `maxWebSurfaceVersion`
   // key declared a decoder version ceiling, which was only ever read as
   // "accepts delta or not" and duplicated — more weakly — the version check
-  // this decoder already performs on every record (SUPPORTED_SURFACE_VERSION).
+  // this decoder already performs on every record (SUPPORTED_HOST_WIRE_VERSION).
   // Servers still expecting it skip unknown keys, so dropping it is safe in
   // both directions.
   //
@@ -1212,7 +1205,7 @@ export function encodePointerCapabilitiesControlMessage(
 }
 
 export function encodeResyncControlMessage(
-  request: WebHostResyncRequest,
+  request: HostWireResyncRequest,
 ): Uint8Array {
   const payload =
     request.scope === "keyframe"
@@ -1284,11 +1277,11 @@ function formatCellCoordinate(value: number): string {
   return Number.isFinite(value) ? String(value) : "0";
 }
 
-function isWebHostSurfaceFrame(value: unknown): value is WebHostSurfaceFrame {
+function isHostWireFrame(value: unknown): value is HostWireFrame {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const frame = value as Partial<WebHostSurfaceFrame>;
+  const frame = value as Partial<HostWireFrame>;
   return (
     (frame.version === 1 || frame.version === 2) &&
     (frame.epoch === undefined) === (frame.gen === undefined) &&
@@ -1298,29 +1291,28 @@ function isWebHostSurfaceFrame(value: unknown): value is WebHostSurfaceFrame {
     isSurfaceGridDimension(frame.height) &&
     Array.isArray(frame.styles) &&
     Array.isArray(frame.rows) &&
-    frame.rows.every(isWebHostSurfaceRow) &&
-    (frame.images === undefined || isWebHostSurfaceImages(frame.images)) &&
-    (frame.damage === undefined || isWebHostSurfaceDamage(frame.damage)) &&
+    frame.rows.every(isHostWireRow) &&
+    (frame.images === undefined || isHostWireImages(frame.images)) &&
+    (frame.damage === undefined || isHostWireDamage(frame.damage)) &&
     (frame.accessibilityActionResponse === undefined ||
       isAccessibilityActionResponse(frame.accessibilityActionResponse)) &&
     (frame.accessibilityTree === undefined ||
-      isWebHostAccessibilityNodes(frame.accessibilityTree)) &&
+      isHostWireAccessibilityNodes(frame.accessibilityTree)) &&
     (frame.accessibilityAnnouncements === undefined ||
-      isWebHostAccessibilityAnnouncements(frame.accessibilityAnnouncements)) &&
+      isHostWireAccessibilityAnnouncements(frame.accessibilityAnnouncements)) &&
     (frame.scrollRegions === undefined ||
-      isWebHostScrollRegions(frame.scrollRegions)) &&
-    (frame.paragraphs === undefined || isWebHostParagraphs(frame.paragraphs)) &&
+      isHostWireScrollRegions(frame.scrollRegions)) &&
+    (frame.paragraphs === undefined ||
+      isHostWireParagraphs(frame.paragraphs)) &&
     hasValidAdditiveFrameFields(frame)
   );
 }
 
-function isWebHostSurfaceDeltaFrame(
-  value: unknown,
-): value is WebHostSurfaceDeltaFrame {
+function isHostWireDeltaFrame(value: unknown): value is HostWireDeltaFrame {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const frame = value as Partial<WebHostSurfaceDeltaFrame>;
+  const frame = value as Partial<HostWireDeltaFrame>;
   return (
     frame.version === 3 &&
     frame.encoding === "delta" &&
@@ -1330,20 +1322,21 @@ function isWebHostSurfaceDeltaFrame(
     isSurfaceGridDimension(frame.height) &&
     Array.isArray(frame.styles) &&
     Array.isArray(frame.deltaRows) &&
-    frame.deltaRows.every(isWebHostSurfaceDeltaRow) &&
+    frame.deltaRows.every(isHostWireDeltaRow) &&
     isOptionalSafeInteger(frame.baselineGen) &&
     isOptionalSafeInteger(frame.stylesBase) &&
-    (frame.images === undefined || isWebHostSurfaceImages(frame.images)) &&
-    (frame.damage === undefined || isWebHostSurfaceDamage(frame.damage)) &&
+    (frame.images === undefined || isHostWireImages(frame.images)) &&
+    (frame.damage === undefined || isHostWireDamage(frame.damage)) &&
     (frame.accessibilityActionResponse === undefined ||
       isAccessibilityActionResponse(frame.accessibilityActionResponse)) &&
     (frame.accessibilityTree === undefined ||
-      isWebHostAccessibilityNodes(frame.accessibilityTree)) &&
+      isHostWireAccessibilityNodes(frame.accessibilityTree)) &&
     (frame.accessibilityAnnouncements === undefined ||
-      isWebHostAccessibilityAnnouncements(frame.accessibilityAnnouncements)) &&
+      isHostWireAccessibilityAnnouncements(frame.accessibilityAnnouncements)) &&
     (frame.scrollRegions === undefined ||
-      isWebHostScrollRegions(frame.scrollRegions)) &&
-    (frame.paragraphs === undefined || isWebHostParagraphs(frame.paragraphs)) &&
+      isHostWireScrollRegions(frame.scrollRegions)) &&
+    (frame.paragraphs === undefined ||
+      isHostWireParagraphs(frame.paragraphs)) &&
     hasValidAdditiveFrameFields(frame)
   );
 }
@@ -1363,11 +1356,11 @@ function isSurfaceGridDimension(value: unknown): value is number {
  * means "feature not present" — servers older than the field omit it.
  */
 function hasValidAdditiveFrameFields(
-  frame: Partial<WebHostSurfaceFrame> | Partial<WebHostSurfaceDeltaFrame>,
+  frame: Partial<HostWireFrame> | Partial<HostWireDeltaFrame>,
 ): boolean {
   return (
     (frame.accessibilityFocusRequest === undefined ||
-      isAccessibilityFocusPresentation(frame.accessibilityFocusRequest)) &&
+      isAccessibilityFocusRequest(frame.accessibilityFocusRequest)) &&
     isOptionalSafeInteger(frame.epoch) &&
     isOptionalSafeInteger(frame.gen) &&
     (frame.geometryRevision === undefined ||
@@ -1380,7 +1373,7 @@ function hasValidAdditiveFrameFields(
         frame.dragRegions.length <= HOST_WIRE_MAX_METADATA_ENTRIES &&
         frame.dragRegions.every(
           (rect) =>
-            isWebHostSurfaceRect(rect) &&
+            isHostWireRect(rect) &&
             rect.every(Number.isSafeInteger) &&
             rect[0] >= 0 &&
             rect[1] >= 0 &&
@@ -1389,11 +1382,11 @@ function hasValidAdditiveFrameFields(
             rect[0] + rect[2] <= (frame.width ?? 0) &&
             rect[1] + rect[3] <= (frame.height ?? 0),
         ))) &&
-    (frame.links === undefined || isWebHostSurfaceLinks(frame.links)) &&
+    (frame.links === undefined || isHostWireLinks(frame.links)) &&
     (frame.linkTargets === undefined ||
-      isWebHostSurfaceLinkTargets(frame.linkTargets)) &&
+      isHostWireLinkTargets(frame.linkTargets)) &&
     (frame.focusPresentation === undefined ||
-      isWebHostFocusPresentation(frame.focusPresentation)) &&
+      isHostWireFocusIndicator(frame.focusPresentation)) &&
     (frame.preferredGridWidth === undefined ||
       (Number.isSafeInteger(frame.preferredGridWidth) &&
         frame.preferredGridWidth >= 0)) &&
@@ -1403,11 +1396,11 @@ function hasValidAdditiveFrameFields(
   );
 }
 
-function isAccessibilityFocusPresentation(
+function isAccessibilityFocusRequest(
   value: unknown,
-): value is WebHostAccessibilityFocusPresentation {
+): value is HostWireAccessibilityFocusRequest {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const request = value as Partial<WebHostAccessibilityFocusPresentation>;
+  const request = value as Partial<HostWireAccessibilityFocusRequest>;
   return (
     typeof request.generation === "string" &&
     normalizeWireUInt64(request.generation) === request.generation &&
@@ -1419,28 +1412,22 @@ function isOptionalSafeInteger(value: unknown): boolean {
   return value === undefined || Number.isSafeInteger(value);
 }
 
-function isWebHostSurfaceLinks(
-  value: unknown,
-): value is WebHostSurfaceLinkRow[] {
-  return Array.isArray(value) && value.every(isWebHostSurfaceLinkRow);
+function isHostWireLinks(value: unknown): value is HostWireLinkRow[] {
+  return Array.isArray(value) && value.every(isHostWireLinkRow);
 }
 
-function isWebHostSurfaceLinkRow(
-  value: unknown,
-): value is WebHostSurfaceLinkRow {
+function isHostWireLinkRow(value: unknown): value is HostWireLinkRow {
   return (
     Array.isArray(value) &&
     value.length === LINK_ROW_ARITY &&
     Number.isSafeInteger(value[0]) &&
     value[0] >= 0 &&
     Array.isArray(value[1]) &&
-    value[1].every(isWebHostSurfaceLinkRun)
+    value[1].every(isHostWireLinkRun)
   );
 }
 
-function isWebHostSurfaceLinkRun(
-  value: unknown,
-): value is WebHostSurfaceLinkRun {
+function isHostWireLinkRun(value: unknown): value is HostWireLinkRun {
   if (!Array.isArray(value) || value.length !== LINK_RUN_ARITY) {
     return false;
   }
@@ -1455,45 +1442,43 @@ function isWebHostSurfaceLinkRun(
   );
 }
 
-function isWebHostSurfaceLinkTargets(value: unknown): value is string[] {
+function isHostWireLinkTargets(value: unknown): value is string[] {
   return (
     Array.isArray(value) && value.every((entry) => typeof entry === "string")
   );
 }
 
-function isWebHostFocusPresentation(
+function isHostWireFocusIndicator(
   value: unknown,
-): value is WebHostFocusPresentation {
+): value is HostWireFocusIndicator {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const presentation = value as Partial<WebHostFocusPresentation>;
+  const indicator = value as Partial<HostWireFocusIndicator>;
   return (
-    (presentation.focusedIdentity === undefined ||
-      typeof presentation.focusedIdentity === "string") &&
-    typeof presentation.semantics === "string" &&
-    typeof presentation.prefersTextInput === "boolean" &&
-    typeof presentation.hasFocusedRegion === "boolean"
+    (indicator.focusedIdentity === undefined ||
+      typeof indicator.focusedIdentity === "string") &&
+    typeof indicator.semantics === "string" &&
+    typeof indicator.prefersTextInput === "boolean" &&
+    typeof indicator.hasFocusedRegion === "boolean"
   );
 }
 
-function isWebHostSurfaceDeltaRow(
-  value: unknown,
-): value is WebHostSurfaceDeltaRow {
+function isHostWireDeltaRow(value: unknown): value is HostWireDeltaRow {
   return (
     Array.isArray(value) &&
     value.length === DELTA_ROW_ARITY &&
     Number.isSafeInteger(value[0]) &&
     value[0] >= 0 &&
-    isWebHostSurfaceRow(value[1])
+    isHostWireRow(value[1])
   );
 }
 
-function isWebHostSurfaceRow(value: unknown): value is WebHostSurfaceCell[] {
-  return Array.isArray(value) && value.every(isWebHostSurfaceCell);
+function isHostWireRow(value: unknown): value is HostWireCell[] {
+  return Array.isArray(value) && value.every(isHostWireCell);
 }
 
-function isWebHostSurfaceCell(value: unknown): value is WebHostSurfaceCell {
+function isHostWireCell(value: unknown): value is HostWireCell {
   return (
     Array.isArray(value) &&
     value.length === CELL_ARITY &&
@@ -1507,19 +1492,19 @@ function isWebHostSurfaceCell(value: unknown): value is WebHostSurfaceCell {
   );
 }
 
-function isWebHostAccessibilityNodes(
+function isHostWireAccessibilityNodes(
   value: unknown,
-): value is WebHostAccessibilityNode[] {
-  return Array.isArray(value) && value.every(isWebHostAccessibilityNode);
+): value is HostWireAccessibilityNode[] {
+  return Array.isArray(value) && value.every(isHostWireAccessibilityNode);
 }
 
-function isWebHostAccessibilityNode(
+function isHostWireAccessibilityNode(
   value: unknown,
-): value is WebHostAccessibilityNode {
+): value is HostWireAccessibilityNode {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const node = value as Partial<WebHostAccessibilityNode>;
+  const node = value as Partial<HostWireAccessibilityNode>;
   return (
     (node.opensLink === undefined || typeof node.opensLink === "boolean") &&
     (node.customActions === undefined ||
@@ -1541,14 +1526,14 @@ function isWebHostAccessibilityNode(
       isAccessibilityProperties(node.properties)) &&
     typeof node.id === "string" &&
     (node.parentId === undefined || typeof node.parentId === "string") &&
-    isWebHostSurfaceRect(node.rect) &&
+    isHostWireRect(node.rect) &&
     typeof node.role === "string" &&
     (node.label === undefined || typeof node.label === "string") &&
     (node.hint === undefined || typeof node.hint === "string") &&
     (node.hidden === undefined || typeof node.hidden === "boolean") &&
     (node.liveRegion === undefined || typeof node.liveRegion === "string") &&
     (node.cursorAnchor === undefined ||
-      isWebHostAccessibilityPoint(node.cursorAnchor)) &&
+      isHostWireAccessibilityPoint(node.cursorAnchor)) &&
     (node.isFocused === undefined || typeof node.isFocused === "boolean") &&
     (node.isAccessibilityFocused === undefined ||
       typeof node.isAccessibilityFocused === "boolean") &&
@@ -1581,9 +1566,9 @@ function isOptionalFiniteNumber(value: unknown): boolean {
 
 function isAccessibilitySelection(
   value: unknown,
-): value is WebHostAccessibilitySelection {
+): value is HostWireAccessibilitySelection {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const selection = value as WebHostAccessibilitySelection;
+  const selection = value as HostWireAccessibilitySelection;
   if (
     !["menu", "list", "radioGroup", "segmented"].includes(
       selection.presentation,
@@ -1603,7 +1588,7 @@ function isAccessibilitySelection(
       typeof option.label !== "string" ||
       typeof option.isEnabled !== "boolean" ||
       (option.rect !== undefined &&
-        (!isWebHostSurfaceRect(option.rect) ||
+        (!isHostWireRect(option.rect) ||
           !option.rect.every(Number.isFinite) ||
           option.rect[2] <= 0 ||
           option.rect[3] <= 0))
@@ -1616,9 +1601,9 @@ function isAccessibilitySelection(
 
 function isAccessibilityProperties(
   value: unknown,
-): value is WebHostAccessibilityProperties {
+): value is HostWireAccessibilityProperties {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const properties = value as WebHostAccessibilityProperties;
+  const properties = value as HostWireAccessibilityProperties;
   return (
     (properties.selected === undefined ||
       typeof properties.selected === "boolean") &&
@@ -1700,9 +1685,9 @@ function isAccessibilityProperties(
 
 function isAccessibilityActionResponse(
   value: unknown,
-): value is WebHostAccessibilityActionResponse {
+): value is HostWireAccessibilityActionResponse {
   if (!value || typeof value !== "object") return false;
-  const response = value as Partial<WebHostAccessibilityActionResponse>;
+  const response = value as Partial<HostWireAccessibilityActionResponse>;
   return (
     typeof response.requestID === "string" &&
     normalizeWireUInt64(response.requestID) !== undefined &&
@@ -1715,7 +1700,7 @@ function isAccessibilityActionResponse(
 
 function isAccessibilityValue(
   value: unknown,
-): value is WebHostAccessibilityValue {
+): value is HostWireAccessibilityValue {
   if (!value || typeof value !== "object") return false;
   const candidate = value as { type?: unknown; value?: unknown };
   switch (candidate.type) {
@@ -1732,9 +1717,9 @@ function isAccessibilityValue(
   }
 }
 
-function isWebHostAccessibilityPoint(
+function isHostWireAccessibilityPoint(
   value: unknown,
-): value is WebHostAccessibilityPoint {
+): value is HostWireAccessibilityPoint {
   return (
     Array.isArray(value) &&
     value.length === POINT_ARITY &&
@@ -1742,79 +1727,75 @@ function isWebHostAccessibilityPoint(
   );
 }
 
-function isWebHostAccessibilityAnnouncements(
+function isHostWireAccessibilityAnnouncements(
   value: unknown,
-): value is WebHostAccessibilityAnnouncement[] {
+): value is HostWireAccessibilityAnnouncement[] {
   return (
-    Array.isArray(value) && value.every(isWebHostAccessibilityAnnouncement)
+    Array.isArray(value) && value.every(isHostWireAccessibilityAnnouncement)
   );
 }
 
-function isWebHostAccessibilityAnnouncement(
+function isHostWireAccessibilityAnnouncement(
   value: unknown,
-): value is WebHostAccessibilityAnnouncement {
+): value is HostWireAccessibilityAnnouncement {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const announcement = value as Partial<WebHostAccessibilityAnnouncement>;
+  const announcement = value as Partial<HostWireAccessibilityAnnouncement>;
   return (
     typeof announcement.message === "string" &&
     typeof announcement.politeness === "string"
   );
 }
 
-function isWebHostSurfaceImages(
-  value: unknown,
-): value is WebHostSurfaceImage[] {
-  return Array.isArray(value) && value.every(isWebHostSurfaceImage);
+function isHostWireImages(value: unknown): value is HostWireImage[] {
+  return Array.isArray(value) && value.every(isHostWireImage);
 }
 
-function isWebHostSurfaceImage(value: unknown): value is WebHostSurfaceImage {
+function isHostWireImage(value: unknown): value is HostWireImage {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const image = value as Partial<WebHostSurfaceImage>;
+  const image = value as Partial<HostWireImage>;
   return (
     typeof image.id === "string" &&
-    isWebHostSurfaceImageFormat(image.format) &&
-    isWebHostSurfaceRect(image.bounds) &&
-    isWebHostSurfaceRect(image.visibleBounds) &&
-    isWebHostSurfaceScalingMode(image.scalingMode) &&
+    isHostWireImageFormat(image.format) &&
+    isHostWireRect(image.bounds) &&
+    isHostWireRect(image.visibleBounds) &&
+    isHostWireScalingMode(image.scalingMode) &&
     (image.opacity === undefined ||
       (typeof image.opacity === "number" && Number.isFinite(image.opacity))) &&
-    (image.pixelSize === undefined || isWebHostSurfaceSize(image.pixelSize)) &&
+    (image.pixelSize === undefined || isHostWireSize(image.pixelSize)) &&
     (image.dataBase64 === undefined || typeof image.dataBase64 === "string")
   );
 }
 
-function isWebHostSurfaceDamage(value: unknown): value is WebHostSurfaceDamage {
+function isHostWireDamage(value: unknown): value is HostWireDamage {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const damage = value as Partial<WebHostSurfaceDamage>;
+  const damage = value as Partial<HostWireDamage>;
   return (
     Array.isArray(damage.textRows) &&
-    damage.textRows.every(isWebHostSurfaceDamageTextRow) &&
+    damage.textRows.every(isHostWireDamageTextRow) &&
     typeof damage.requiresFullTextRepaint === "boolean" &&
     typeof damage.requiresFullGraphicsReplay === "boolean"
   );
 }
 
-function isWebHostSurfaceDamageTextRow(
+function isHostWireDamageTextRow(
   value: unknown,
-): value is WebHostSurfaceDamageTextRow {
+): value is HostWireDamageTextRow {
   return (
     Array.isArray(value) &&
     value.length === TEXT_ROW_ARITY &&
     typeof value[0] === "number" &&
     Array.isArray(value[1]) &&
-    value[1].every(isWebHostSurfaceDamageRange)
+    value[1].every(isHostWireDamageRange)
   );
 }
 
-function isWebHostSurfaceDamageRange(
-  value: unknown,
-): value is WebHostSurfaceDamageRange {
+function isHostWireDamageRange(value: unknown): value is HostWireDamageRange {
   return (
     Array.isArray(value) &&
     value.length === TEXT_RANGE_ARITY &&
@@ -1823,13 +1804,11 @@ function isWebHostSurfaceDamageRange(
   );
 }
 
-function isWebHostSurfaceImageFormat(
-  value: unknown,
-): value is WebHostSurfaceImageFormat {
+function isHostWireImageFormat(value: unknown): value is HostWireImageFormat {
   return typeof value === "string";
 }
 
-function isWebHostParagraphs(value: unknown): value is WebHostParagraph[] {
+function isHostWireParagraphs(value: unknown): value is HostWireParagraph[] {
   if (!Array.isArray(value)) return false;
   const ids = new Set<string>();
   return value.every((item) => {
@@ -1838,7 +1817,7 @@ function isWebHostParagraphs(value: unknown): value is WebHostParagraph[] {
       typeof item !== "object" ||
       typeof item.id !== "string" ||
       ids.has(item.id) ||
-      !isWebHostSurfaceRect(item.rect)
+      !isHostWireRect(item.rect)
     )
       return false;
     ids.add(item.id);
@@ -1846,26 +1825,26 @@ function isWebHostParagraphs(value: unknown): value is WebHostParagraph[] {
   });
 }
 
-function isWebHostScrollRegions(
+function isHostWireScrollRegions(
   value: unknown,
-): value is WebHostScrollRegion[] {
-  return Array.isArray(value) && value.every(isWebHostScrollRegion);
+): value is HostWireScrollRegion[] {
+  return Array.isArray(value) && value.every(isHostWireScrollRegion);
 }
 
-function isWebHostScrollRegion(value: unknown): value is WebHostScrollRegion {
+function isHostWireScrollRegion(value: unknown): value is HostWireScrollRegion {
   if (!value || typeof value !== "object") {
     return false;
   }
-  const region = value as Partial<WebHostScrollRegion>;
+  const region = value as Partial<HostWireScrollRegion>;
   return (
     typeof region.id === "string" &&
-    isWebHostSurfaceRect(region.rect) &&
-    isWebHostSurfaceSize(region.offset) &&
-    isWebHostSurfaceSize(region.content)
+    isHostWireRect(region.rect) &&
+    isHostWireSize(region.offset) &&
+    isHostWireSize(region.content)
   );
 }
 
-function isWebHostSurfaceRect(value: unknown): value is WebHostSurfaceRect {
+function isHostWireRect(value: unknown): value is HostWireRect {
   return (
     Array.isArray(value) &&
     value.length === RECT_ARITY &&
@@ -1873,7 +1852,7 @@ function isWebHostSurfaceRect(value: unknown): value is WebHostSurfaceRect {
   );
 }
 
-function isWebHostSurfaceSize(value: unknown): value is WebHostSurfaceSize {
+function isHostWireSize(value: unknown): value is HostWireSize {
   return (
     Array.isArray(value) &&
     value.length === SIZE_ARITY &&
@@ -1881,8 +1860,8 @@ function isWebHostSurfaceSize(value: unknown): value is WebHostSurfaceSize {
   );
 }
 
-function isWebHostSurfaceScalingMode(
+function isHostWireScalingMode(
   value: unknown,
-): value is WebHostSurfaceImage["scalingMode"] {
+): value is HostWireImage["scalingMode"] {
   return typeof value === "string";
 }

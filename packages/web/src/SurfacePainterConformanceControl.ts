@@ -2,11 +2,11 @@
  * Internal test-only seams shared by the S5 runner and the real painters.
  * This module is intentionally absent from every package entry point.
  */
-import type { WebHostSurfaceImage } from "./WebHostSurfaceTransport.ts";
+import type { HostWireImage } from "./HostWireTransport.ts";
 
 export interface CanvasSurfacePainterConformanceControl {
   evictImages(ids: readonly string[]): void;
-  visibleImageIDs(images: readonly WebHostSurfaceImage[]): string[];
+  visibleImageIDs(images: readonly HostWireImage[]): string[];
 }
 
 export interface DomSurfacePainterConformanceControl {

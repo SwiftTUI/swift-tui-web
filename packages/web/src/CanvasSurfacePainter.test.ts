@@ -5,12 +5,12 @@ import {
   MAX_IMAGE_DECODE_ATTEMPTS,
   MAX_UNRESOLVED_IMAGE_CACHE_ENTRIES,
 } from "./CanvasSurfacePainter.ts";
-import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import {
+  type HostWireFrame,
+  type HostWireImage,
   MAX_IMAGE_RECOVERY_ID_BYTES,
-  type WebHostSurfaceFrame,
-  type WebHostSurfaceImage,
-} from "./WebHostSurfaceTransport.ts";
+} from "./HostWireTransport.ts";
+import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import { normalizeWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
 test("Canvas adopts forced system colors and repaints when the preference changes without cell damage", () => {
@@ -475,9 +475,7 @@ const metrics: SurfaceMetrics = {
   style: normalizeWebHostTerminalStyle({}),
 };
 
-function image(
-  overrides: Partial<WebHostSurfaceImage> = {},
-): WebHostSurfaceImage {
+function image(overrides: Partial<HostWireImage> = {}): HostWireImage {
   return {
     id: "png:test",
     format: "png",
@@ -488,7 +486,7 @@ function image(
   };
 }
 
-function imageFrame(...images: WebHostSurfaceImage[]): WebHostSurfaceFrame {
+function imageFrame(...images: HostWireImage[]): HostWireFrame {
   return {
     version: 2,
     width: 4,

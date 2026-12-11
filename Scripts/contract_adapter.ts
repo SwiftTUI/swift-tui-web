@@ -4,13 +4,13 @@
 import { AccessibilityRequests } from "../packages/web/src/AccessibilityRequests.ts";
 import {
   encodeAccessibilityActionMessage,
+  type HostWireFrame,
   WebHostOutputDecoder,
-  type WebHostSurfaceFrame,
-} from "../packages/web/src/WebHostSurfaceTransport.ts";
+} from "../packages/web/src/HostWireTransport.ts";
 
 let decoder = new WebHostOutputDecoder();
 const requests = new AccessibilityRequests();
-let frame: WebHostSurfaceFrame | undefined;
+let frame: HostWireFrame | undefined;
 const images = new Set<string>();
 let targets = new Set<string>();
 const pending = new Set<bigint>();

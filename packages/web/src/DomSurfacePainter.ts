@@ -3,6 +3,15 @@ import { DomGlyphBackground } from "./DomGlyphBackground.ts";
 import { DomParagraphs } from "./DomParagraphs.ts";
 import { DomTextLayout, naturalText } from "./DomTextLayout.ts";
 import { DomTextSelection } from "./DomTextSelection.ts";
+import {
+  type HostWireCell,
+  type HostWireDamage,
+  type HostWireFrame,
+  type HostWireImage,
+  type HostWireStyle,
+  isWebHostImageRecoveryId,
+  type WebHostImagePayloadRequestHandler,
+} from "./HostWireTransport.ts";
 import { imagePayloadMetrics } from "./ImageAllocationBudget.ts";
 import {
   isSupportedImageFormat,
@@ -17,15 +26,6 @@ import {
   type WebHostSurfacePainter,
 } from "./SurfaceRenderer.ts";
 import { fontForStyle } from "./SurfaceTypography.ts";
-import {
-  isWebHostImageRecoveryId,
-  type WebHostImagePayloadRequestHandler,
-  type WebHostSurfaceCell,
-  type WebHostSurfaceDamage,
-  type WebHostSurfaceFrame,
-  type WebHostSurfaceImage,
-  type WebHostSurfaceStyle,
-} from "./WebHostSurfaceTransport.ts";
 import { webTUITerminalBackgroundColor } from "./WebHostTerminalStyle.ts";
 
 interface RenderedImage {
@@ -113,7 +113,7 @@ export class DomSurfacePainter implements WebHostSurfacePainter {
   private readonly linkCells = new Map<number, string>();
   private hasRenderedFrame = false;
   private reportedMissingImageIds = new Set<string>();
-  private lastImageRecoveryFrame?: WebHostSurfaceFrame;
+  private lastImageRecoveryFrame?: HostWireFrame;
   private lastEpoch?: number;
   private readonly glyphs = new DomGlyphBackground();
   private readonly styleCache = new Map<string, Partial<CSSStyleDeclaration>>();
@@ -284,8 +284,8 @@ export class DomSurfacePainter implements WebHostSurfacePainter {
 
   paint(
     metrics: SurfaceMetrics,
-    frame: WebHostSurfaceFrame | undefined,
-    damage?: WebHostSurfaceDamage,
+    frame: HostWireFrame | undefined,
+    damage?: HostWireDamage,
     _recoveredImagePayloadIds?: readonly string[],
   ): void {
     const root = this.root;
@@ -505,9 +505,9 @@ export class DomSurfacePainter implements WebHostSurfacePainter {
 
   private rebuildRow(
     y: number,
-    frame: WebHostSurfaceFrame,
+    frame: HostWireFrame,
     metrics: SurfaceMetrics,
-    rowCells: WebHostSurfaceCell[],
+    rowCells: HostWireCell[],
     clearSelection: SelectionEditor,
   ): void {
     const rowElement = this.ensureRowElement(y, metrics);
@@ -770,7 +770,7 @@ export class DomSurfacePainter implements WebHostSurfacePainter {
   }
 
   private reconcileImages(
-    images: WebHostSurfaceImage[],
+    images: HostWireImage[],
     metrics: SurfaceMetrics,
     allowRecoveryRequests: boolean,
   ): void {
@@ -974,7 +974,7 @@ function metricsKeyFor(metrics: SurfaceMetrics): string {
 }
 
 function resolveCellStyle(
-  style: WebHostSurfaceStyle | undefined,
+  style: HostWireStyle | undefined,
   metrics: SurfaceMetrics,
   forcedForeground?: string,
 ): Partial<CSSStyleDeclaration> {

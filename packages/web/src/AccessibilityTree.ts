@@ -3,17 +3,17 @@ import {
   presentSelection,
   selectionFocusElement,
 } from "./AccessibilitySelection.ts";
+import type {
+  HostWireAccessibilityAction,
+  HostWireAccessibilityActionResponse,
+  HostWireAccessibilityAnnouncement,
+  HostWireAccessibilityFocusRequest,
+  HostWireAccessibilityNode,
+} from "./HostWireTransport.ts";
 import {
   normalizeLiveRegion,
   normalizePoliteness,
 } from "./normalizeWireTokens.ts";
-import type {
-  WebHostAccessibilityAction,
-  WebHostAccessibilityActionResponse,
-  WebHostAccessibilityAnnouncement,
-  WebHostAccessibilityFocusPresentation,
-  WebHostAccessibilityNode,
-} from "./WebHostSurfaceTransport.ts";
 
 interface AccessibilityTreeMetrics {
   cellWidth: number;
@@ -23,8 +23,8 @@ interface AccessibilityTreeMetrics {
 interface AccessibilityTreePresentationOptions {
   epoch?: number;
   synchronizeFocus?: boolean;
-  actionResponse?: WebHostAccessibilityActionResponse;
-  focusRequest?: WebHostAccessibilityFocusPresentation;
+  actionResponse?: HostWireAccessibilityActionResponse;
+  focusRequest?: HostWireAccessibilityFocusRequest;
 }
 
 interface RoleMapping {
@@ -37,7 +37,7 @@ interface RoleMapping {
  * `parentId` and relationship ids name those keys; `wireId` is the id the
  * frame carried, which duplicate siblings share.
  */
-type PresentedAccessibilityNode = WebHostAccessibilityNode & {
+type PresentedAccessibilityNode = HostWireAccessibilityNode & {
   wireId: string;
 };
 
@@ -63,7 +63,7 @@ export class AccessibilityTreeMounter {
   private readonly categorySelect: HTMLSelectElement;
   private readonly targetSelect: HTMLSelectElement;
   private readonly navigationGo: HTMLButtonElement;
-  private navigationGroups = new Map<string, WebHostAccessibilityNode[]>();
+  private navigationGroups = new Map<string, HostWireAccessibilityNode[]>();
   // Also unique when independent bundles each include a copy of the runtime.
   private readonly domIdentity = Array.from(
     crypto.getRandomValues(new Uint32Array(4)),
@@ -111,7 +111,7 @@ export class AccessibilityTreeMounter {
     return true;
   }
 
-  private isTabStop(node: WebHostAccessibilityNode): boolean {
+  private isTabStop(node: HostWireAccessibilityNode): boolean {
     return (
       !!this.sendAction &&
       !!node.actionTarget &&
@@ -122,9 +122,9 @@ export class AccessibilityTreeMounter {
   }
 
   private enclosingMenu(
-    node: WebHostAccessibilityNode,
+    node: HostWireAccessibilityNode,
     models = this.modelsById,
-  ): WebHostAccessibilityNode | undefined {
+  ): HostWireAccessibilityNode | undefined {
     const seen = new Set<string>();
     let parent = node.parentId;
     while (parent && !seen.has(parent)) {
@@ -137,15 +137,15 @@ export class AccessibilityTreeMounter {
   }
 
   private menuItems(
-    menu: WebHostAccessibilityNode,
-  ): WebHostAccessibilityNode[] {
+    menu: HostWireAccessibilityNode,
+  ): HostWireAccessibilityNode[] {
     return [...this.modelsById.values()].filter(
       (node) =>
         this.enclosingMenu(node)?.id === menu.id && this.isTabStop(node),
     );
   }
 
-  private focusControl(node: WebHostAccessibilityNode): void {
+  private focusControl(node: HostWireAccessibilityNode): void {
     const element = this.nodesById.get(node.id);
     if (!element || !node.actionTarget) return;
     element.focus({ preventScroll: true });
@@ -161,7 +161,7 @@ export class AccessibilityTreeMounter {
   }
 
   private setMenuExpanded(
-    trigger: WebHostAccessibilityNode | undefined,
+    trigger: HostWireAccessibilityNode | undefined,
     expanded: boolean,
   ): boolean {
     if (
@@ -181,7 +181,7 @@ export class AccessibilityTreeMounter {
   constructor(
     private readonly sendAction?: (
       target: string,
-      request: WebHostAccessibilityAction,
+      request: HostWireAccessibilityAction,
       requestID: string,
     ) => void,
     private readonly openLink?: (url: string) => void,
@@ -256,9 +256,9 @@ export class AccessibilityTreeMounter {
   }
 
   present(
-    nodes: WebHostAccessibilityNode[],
+    nodes: HostWireAccessibilityNode[],
     metrics: AccessibilityTreeMetrics,
-    announcements: WebHostAccessibilityAnnouncement[] = [],
+    announcements: HostWireAccessibilityAnnouncement[] = [],
     options: AccessibilityTreePresentationOptions = {},
   ): void {
     if (this.hasPresentedSession && this.presentedEpoch !== options.epoch)
@@ -276,9 +276,9 @@ export class AccessibilityTreeMounter {
   }
 
   private presentFrame(
-    nodes: WebHostAccessibilityNode[],
+    nodes: HostWireAccessibilityNode[],
     metrics: AccessibilityTreeMetrics,
-    announcements: WebHostAccessibilityAnnouncement[],
+    announcements: HostWireAccessibilityAnnouncement[],
     options: AccessibilityTreePresentationOptions,
   ): void {
     const activeBeforePresentation = document.activeElement;
@@ -385,7 +385,10 @@ export class AccessibilityTreeMounter {
 
     // Roving tab focus follows review across repaints; activation remains
     // explicit because changing the Swift panel may perform asynchronous work.
-    const tabGroups = new Map<string | undefined, WebHostAccessibilityNode[]>();
+    const tabGroups = new Map<
+      string | undefined,
+      HostWireAccessibilityNode[]
+    >();
     for (const node of visibleNodes)
       if (node.role === "tab") {
         const group = tabGroups.get(node.parentId) ?? [];
@@ -554,7 +557,7 @@ export class AccessibilityTreeMounter {
     this.navigationElement.remove();
   }
 
-  private refreshNavigation(nodes: WebHostAccessibilityNode[]): void {
+  private refreshNavigation(nodes: HostWireAccessibilityNode[]): void {
     this.navigationGroups = new Map();
     for (const node of nodes) {
       if (
@@ -619,7 +622,7 @@ export class AccessibilityTreeMounter {
     this.textSelections.delete(element);
   }
 
-  private elementTag(node: WebHostAccessibilityNode): string {
+  private elementTag(node: HostWireAccessibilityNode): string {
     if (node.role === "link") return "a";
     if (
       node.selection &&
@@ -636,7 +639,7 @@ export class AccessibilityTreeMounter {
   }
 
   private presentCustomActions(
-    node: WebHostAccessibilityNode,
+    node: HostWireAccessibilityNode,
     owner: HTMLElement,
   ): HTMLElement | undefined {
     const names =
@@ -708,7 +711,7 @@ export class AccessibilityTreeMounter {
    * its tag, action target and selection presentation.
    */
   private createElement(
-    node: WebHostAccessibilityNode,
+    node: HostWireAccessibilityNode,
     tag: string,
   ): HTMLElement {
     const element = document.createElement(tag);
@@ -746,7 +749,7 @@ export class AccessibilityTreeMounter {
    */
   private sendControlAction(
     control: ActionableControl,
-    request: WebHostAccessibilityAction,
+    request: HostWireAccessibilityAction,
   ): void {
     const model = this.currentModel(control);
     if (
@@ -768,7 +771,7 @@ export class AccessibilityTreeMounter {
    */
   private trackReply(
     control: ActionableControl,
-    action: WebHostAccessibilityAction["action"],
+    action: HostWireAccessibilityAction["action"],
     requestID: bigint,
   ): void {
     if (action === "selectText") {
@@ -936,7 +939,7 @@ export class AccessibilityTreeMounter {
    * it. Focus returns to the trigger once a frame shows the menu collapsed.
    */
   private closeMenuOnKey(
-    menu: WebHostAccessibilityNode | undefined,
+    menu: HostWireAccessibilityNode | undefined,
     event: KeyboardEvent,
   ): boolean {
     if (!menu || !["Escape", "ArrowLeft"].includes(event.key)) return false;
@@ -958,7 +961,7 @@ export class AccessibilityTreeMounter {
    * focus at once; one that is opening takes it when a frame brings its items.
    */
   private openMenuOnKey(
-    model: WebHostAccessibilityNode,
+    model: HostWireAccessibilityNode,
     event: KeyboardEvent,
   ): boolean {
     if (
@@ -982,8 +985,8 @@ export class AccessibilityTreeMounter {
 
   /** The menu a trigger controls, when the current frame presents it. */
   private controlledMenu(
-    trigger: WebHostAccessibilityNode,
-  ): WebHostAccessibilityNode | undefined {
+    trigger: HostWireAccessibilityNode,
+  ): HostWireAccessibilityNode | undefined {
     return trigger.properties?.controls
       ?.map((id) => this.modelsById.get(id))
       .find((node) => node?.role === "menu");
@@ -991,8 +994,8 @@ export class AccessibilityTreeMounter {
 
   /** Up, Down, Home and End move focus between the items of the enclosing menu. */
   private moveWithinMenuOnKey(
-    menu: WebHostAccessibilityNode | undefined,
-    model: WebHostAccessibilityNode,
+    menu: HostWireAccessibilityNode | undefined,
+    model: HostWireAccessibilityNode,
     event: KeyboardEvent,
   ): boolean {
     if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key))
@@ -1029,7 +1032,7 @@ export class AccessibilityTreeMounter {
    * Selecting the focused tab stays an explicit activation.
    */
   private moveBetweenTabsOnKey(
-    model: WebHostAccessibilityNode,
+    model: HostWireAccessibilityNode,
     event: KeyboardEvent,
   ): boolean {
     if (
@@ -1061,11 +1064,11 @@ export class AccessibilityTreeMounter {
    * the previous peer and any other key the next, wrapping around.
    */
   private moveRovingTabStop(
-    peers: WebHostAccessibilityNode[],
-    model: WebHostAccessibilityNode,
+    peers: HostWireAccessibilityNode[],
+    model: HostWireAccessibilityNode,
     key: string,
     backwardKey: string,
-  ): WebHostAccessibilityNode | undefined {
+  ): HostWireAccessibilityNode | undefined {
     const index = peers.findIndex((node) => node.id === model.id);
     const destination =
       peers[rovingIndex(peers.length, index, key, backwardKey)];
@@ -1082,7 +1085,7 @@ export class AccessibilityTreeMounter {
    * Keep review inside the application while allowing selection/copy keys.
    */
   private blockReadOnlyDeletion(
-    model: WebHostAccessibilityNode,
+    model: HostWireAccessibilityNode,
     event: KeyboardEvent,
   ): boolean {
     if (
@@ -1102,7 +1105,7 @@ export class AccessibilityTreeMounter {
    */
   private handleControlKey(
     control: ActionableControl,
-    model: WebHostAccessibilityNode,
+    model: HostWireAccessibilityNode,
     event: KeyboardEvent,
   ): void {
     // Native editing owns text and clipboard keys. Submit still follows the
@@ -1216,7 +1219,7 @@ export class AccessibilityTreeMounter {
     element: HTMLElement,
     node: PresentedAccessibilityNode,
     metrics: AccessibilityTreeMetrics,
-    parent?: WebHostAccessibilityNode,
+    parent?: HostWireAccessibilityNode,
   ): void {
     element.id = `swifttui-a11y-${this.domIdentity}-${stableDOMId(node.id)}`;
     element.dataset.accessibilityId = node.wireId;
@@ -1541,7 +1544,7 @@ export class AccessibilityTreeMounter {
 
   private applyRelationships(
     element: HTMLElement,
-    node: WebHostAccessibilityNode,
+    node: HostWireAccessibilityNode,
     elements: Map<string, HTMLElement>,
   ): void {
     const properties = node.properties;
@@ -1589,8 +1592,8 @@ export class AccessibilityTreeMounter {
   }
 
   private announceLiveRegionChanges(
-    nodes: WebHostAccessibilityNode[],
-    announcements: WebHostAccessibilityAnnouncement[],
+    nodes: HostWireAccessibilityNode[],
+    announcements: HostWireAccessibilityAnnouncement[],
   ): void {
     const candidates = nodes.filter(
       (node) => node.liveRegion && node.liveRegion !== "off" && node.label,
@@ -1629,10 +1632,10 @@ export class AccessibilityTreeMounter {
   }
 
   private publishAnnouncements(
-    assertive: WebHostAccessibilityNode[],
-    imperativeAssertive: WebHostAccessibilityAnnouncement[],
-    polite: WebHostAccessibilityNode[],
-    imperativePolite: WebHostAccessibilityAnnouncement[],
+    assertive: HostWireAccessibilityNode[],
+    imperativeAssertive: HostWireAccessibilityAnnouncement[],
+    polite: HostWireAccessibilityNode[],
+    imperativePolite: HostWireAccessibilityAnnouncement[],
   ): void {
     const ordered = [
       ...assertive,
@@ -1678,8 +1681,8 @@ export class AccessibilityTreeMounter {
  * node still takes keyboard focus and text selection.
  */
 function acceptsAction(
-  node: WebHostAccessibilityNode,
-  action: WebHostAccessibilityAction["action"],
+  node: HostWireAccessibilityNode,
+  action: HostWireAccessibilityAction["action"],
 ): boolean {
   const semanticFocus =
     action === "accessibilityFocus" || action === "accessibilityBlur";
@@ -1699,10 +1702,10 @@ function acceptsAction(
  * activation. The three kinds answer to different keys, so at most one applies.
  */
 function requestForKey(
-  node: WebHostAccessibilityNode,
+  node: HostWireAccessibilityNode,
   tag: string,
   key: string,
-): WebHostAccessibilityAction | undefined {
+): HostWireAccessibilityAction | undefined {
   return (
     stepRequest(node, key) ??
     rangeEndRequest(node, key) ??
@@ -1712,9 +1715,9 @@ function requestForKey(
 
 /** Right and Up increment a node that takes increments; Left and Down decrement. */
 function stepRequest(
-  node: WebHostAccessibilityNode,
+  node: HostWireAccessibilityNode,
   key: string,
-): WebHostAccessibilityAction | undefined {
+): HostWireAccessibilityAction | undefined {
   if (
     node.actions?.includes("increment") &&
     ["ArrowRight", "ArrowUp"].includes(key)
@@ -1730,9 +1733,9 @@ function stepRequest(
 
 /** Home and End set a slider or stepper to the end of its range, when it has one. */
 function rangeEndRequest(
-  node: WebHostAccessibilityNode,
+  node: HostWireAccessibilityNode,
   key: string,
-): WebHostAccessibilityAction | undefined {
+): HostWireAccessibilityAction | undefined {
   if (node.role !== "slider" && node.role !== "stepper") return undefined;
   if (key !== "Home" && key !== "End") return undefined;
   const value = key === "Home" ? node.valueMin : node.valueMax;
@@ -1745,7 +1748,7 @@ function rangeEndRequest(
 function activationRequest(
   tag: string,
   key: string,
-): WebHostAccessibilityAction | undefined {
+): HostWireAccessibilityAction | undefined {
   return tag === "div" && (key === "Enter" || key === " ")
     ? { action: "activate" }
     : undefined;
@@ -1902,7 +1905,7 @@ const presentationKeySeparator = "\u001F";
  * runtime removes ambiguous targets. Unresolved ids stay as they were.
  */
 function presentationNodes(
-  nodes: readonly WebHostAccessibilityNode[],
+  nodes: readonly HostWireAccessibilityNode[],
 ): PresentedAccessibilityNode[] {
   const used = new Set<string>();
   const keysByWireId = new Map<string, string[]>();

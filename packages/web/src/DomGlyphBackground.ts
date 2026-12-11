@@ -1,7 +1,7 @@
 import { canRenderGeometricGlyph, emitGlyphGeometry } from "./GlyphGeometry.ts";
+import type { HostWireStyle } from "./HostWireTransport.ts";
 import { SvgGeometrySink } from "./SvgGeometrySink.ts";
 import { emitTextDecoration } from "./TextDecorationGeometry.ts";
-import type { WebHostSurfaceStyle } from "./WebHostSurfaceTransport.ts";
 
 /** Per-painter, bounded SVG cache over renderer-neutral primitives. */
 export class DomGlyphBackground {
@@ -18,7 +18,7 @@ export class DomGlyphBackground {
     color: string,
     width: number,
     height: number,
-    style?: WebHostSurfaceStyle,
+    style?: HostWireStyle,
     phaseX = 0,
   ): string | undefined {
     const geometric = canRenderGeometricGlyph(text);

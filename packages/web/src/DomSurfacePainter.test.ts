@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 
 import { DomSurfacePainter } from "./DomSurfacePainter.ts";
-import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import {
+  type HostWireFrame,
   MAX_OUTSTANDING_IMAGE_RECOVERY_IDS,
   WebHostOutputDecoder,
-  type WebHostSurfaceFrame,
-} from "./WebHostSurfaceTransport.ts";
+} from "./HostWireTransport.ts";
+import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import { normalizeWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
 test("authored paragraphs own existing runs across rows and retain them through damage", () => {
@@ -495,7 +495,7 @@ test("DOM keeps decoder-cap overflow image ids eligible for later recovery", () 
     });
     const root = new FakeElement("div");
     painter.attach(root as unknown as HTMLElement);
-    const images: NonNullable<WebHostSurfaceFrame["images"]> = Array.from(
+    const images: NonNullable<HostWireFrame["images"]> = Array.from(
       { length: MAX_OUTSTANDING_IMAGE_RECOVERY_IDS + 1 },
       (_, index) => ({
         id: `png:${String(index).padStart(4, "0")}`,
@@ -708,9 +708,7 @@ function metricsFor(rows: number): SurfaceMetrics {
   };
 }
 
-function makeFrame(
-  overrides: Partial<WebHostSurfaceFrame>,
-): WebHostSurfaceFrame {
+function makeFrame(overrides: Partial<HostWireFrame>): HostWireFrame {
   return {
     version: 2,
     width: 8,

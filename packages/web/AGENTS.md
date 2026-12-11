@@ -39,7 +39,7 @@ root. This gate installs frozen dependencies, tests, and runs both builds.
 
 ## Architecture notes
 
-- The transport is the SwiftTUI **`web-surface` WASI transport**. The Swift
+- The transport is SwiftTUI's **host wire transport for WASI**. The Swift
   runner emits raster-surface records on stdout. The host draws rectangles and
   text to a canvas. It does not use a terminal emulator such as `ghostty-web`
   or `ghostty-vt.wasm`.

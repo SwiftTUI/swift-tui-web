@@ -1,9 +1,9 @@
 import {
   BrowserWASIBridge,
-  type WebHostAccessibilityActionResponse,
-  type WebHostAccessibilityAnnouncement,
-  type WebHostAccessibilityFocusPresentation,
-  type WebHostAccessibilityNode,
+  type HostWireAccessibilityActionResponse,
+  type HostWireAccessibilityAnnouncement,
+  type HostWireAccessibilityFocusRequest,
+  type HostWireAccessibilityNode,
   WebHostSceneRuntime,
 } from "../dist/index.js";
 
@@ -63,10 +63,10 @@ const api = {
     return metrics;
   },
   present(
-    nodes: WebHostAccessibilityNode[],
-    response?: WebHostAccessibilityActionResponse,
-    announcements?: WebHostAccessibilityAnnouncement[],
-    focusRequest?: WebHostAccessibilityFocusPresentation,
+    nodes: HostWireAccessibilityNode[],
+    response?: HostWireAccessibilityActionResponse,
+    announcements?: HostWireAccessibilityAnnouncement[],
+    focusRequest?: HostWireAccessibilityFocusRequest,
     epoch?: number,
   ) {
     bridge.stdout.write(

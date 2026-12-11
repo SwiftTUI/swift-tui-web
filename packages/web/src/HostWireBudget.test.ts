@@ -5,7 +5,7 @@ import {
   fitsWireGrid,
   HOST_WIRE_MAX_RECORD_BYTES,
 } from "./HostWireBudget.ts";
-import { WebHostOutputDecoder } from "./WebHostSurfaceTransport.ts";
+import { WebHostOutputDecoder } from "./HostWireTransport.ts";
 
 const encoder = new TextEncoder();
 const prefix = "\u001esurface:";

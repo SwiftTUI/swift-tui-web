@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import type {
-  WebHostSurfaceFrame,
-  WebHostSurfaceLineStyle,
-} from "../src/WebHostSurfaceTransport.ts";
+  HostWireFrame,
+  HostWireLineStyle,
+} from "../src/HostWireTransport.ts";
 import type {} from "./dom-fidelity.fixture.ts";
 
-const patterns: WebHostSurfaceLineStyle["pattern"][] = [
+const patterns: HostWireLineStyle["pattern"][] = [
   "solid",
   "dot",
   "dash",
@@ -14,7 +14,7 @@ const patterns: WebHostSurfaceLineStyle["pattern"][] = [
   "double",
   "curly",
 ];
-const frame: WebHostSurfaceFrame = {
+const frame: HostWireFrame = {
   version: 2,
   width: 7,
   height: 2,
@@ -38,7 +38,7 @@ test.beforeEach(async ({ page }) => {
 test("browser find crosses style and link boundaries exactly once", async ({
   page,
 }) => {
-  const word: WebHostSurfaceFrame = {
+  const word: HostWireFrame = {
     version: 2,
     width: 6,
     height: 1,
@@ -76,7 +76,7 @@ test("coalesced text retains a live Range through changes outside the selection"
     HTMLCanvasElement.prototype.getContext = () => {
       throw new Error("DOM selection requested Canvas");
     };
-    const frame: WebHostSurfaceFrame = {
+    const frame: HostWireFrame = {
       version: 2,
       width: 16,
       height: 1,
@@ -219,19 +219,17 @@ test("retained image order, duplicate placement, removal and late completion are
 }) => {
   const payload =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=";
-  const images: NonNullable<WebHostSurfaceFrame["images"]> = [
-    "a",
-    "b",
-    "a",
-  ].map((id, x) => ({
-    id,
-    format: "png",
-    bounds: [x, 0, 2, 2],
-    visibleBounds: [x, 0, 1, 2],
-    scalingMode: "stretch",
-    opacity: 0.5,
-    dataBase64: payload,
-  }));
+  const images: NonNullable<HostWireFrame["images"]> = ["a", "b", "a"].map(
+    (id, x) => ({
+      id,
+      format: "png",
+      bounds: [x, 0, 2, 2],
+      visibleBounds: [x, 0, 1, 2],
+      scalingMode: "stretch",
+      opacity: 0.5,
+      dataBase64: payload,
+    }),
+  );
   const imageFrame = { ...frame, images };
   await page.evaluate((frame) => window.domFidelity.paint(frame), imageFrame);
   await expect
@@ -310,7 +308,7 @@ test("raw animated GIF stays on its first red frame in both browser painters", a
     ...second,
     59,
   ]).toString("base64");
-  const gifFrame: WebHostSurfaceFrame = {
+  const gifFrame: HostWireFrame = {
     ...frame,
     images: [
       {
@@ -355,7 +353,7 @@ test("aggregate decoded image admission and missing-payload recovery stay bounde
     context.fillRect(0, 0, 4096, 4096);
     return canvas.toDataURL("image/png").split(",")[1]!;
   });
-  const imageFrame: WebHostSurfaceFrame = {
+  const imageFrame: HostWireFrame = {
     ...frame,
     images: ["first", "second"].map((id) => ({
       id,

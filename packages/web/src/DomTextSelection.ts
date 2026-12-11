@@ -1,8 +1,8 @@
 import type {
-  WebHostAccessibilityNode,
-  WebHostSurfaceCell,
-  WebHostSurfaceFrame,
-} from "./WebHostSurfaceTransport.ts";
+  HostWireAccessibilityNode,
+  HostWireCell,
+  HostWireFrame,
+} from "./HostWireTransport.ts";
 
 const textInputs = new Set(["textField", "textEditor"]);
 const controls = new Set([
@@ -27,10 +27,10 @@ const controls = new Set([
  */
 export class DomTextSelection {
   private readonly blocked = new Map<number, [number, number][]>();
-  private readonly fields: WebHostAccessibilityNode[] = [];
+  private readonly fields: HostWireAccessibilityNode[] = [];
   readonly key: string;
 
-  constructor(frame?: WebHostSurfaceFrame) {
+  constructor(frame?: HostWireFrame) {
     const add = (y: number, start: number, end: number) => {
       start = Math.max(0, start);
       end = Math.min(frame?.width ?? 0, end);
@@ -93,7 +93,7 @@ export class DomTextSelection {
   }
 
   /** Split ASCII runs before shaping/coalescing; never split a Unicode cluster. */
-  split(y: number, cell: WebHostSurfaceCell): WebHostSurfaceCell[] {
+  split(y: number, cell: HostWireCell): HostWireCell[] {
     const [x, text, span, style] = cell;
     if (text.length !== span || !/^[\x20-\x7e]+$/.test(text)) return [cell];
     const cuts = new Set([x, x + span]);

@@ -4,7 +4,7 @@
 // coalescing rules. Both findings (w2s021, STUI-1191; w2s028, STUI-1190) are
 // repaired, so every assertion here is ordinary.
 import { expect, type Frame, type Page, test } from "@playwright/test";
-import type { WebHostAccessibilityNode } from "./w2-adversarial.fixture.ts";
+import type { HostWireAccessibilityNode } from "./w2-adversarial.fixture.ts";
 
 // UI Events WheelEvent.deltaMode values (the test runner has no DOM globals).
 const DOM_DELTA_LINE = 1;
@@ -19,7 +19,7 @@ test.afterEach(async ({ page }) => {
   await page.evaluate(() => window.__w2?.disposeAll()).catch(() => {});
 });
 
-const editor: WebHostAccessibilityNode = {
+const editor: HostWireAccessibilityNode = {
   id: "editor",
   actionTarget: "editor:1",
   role: "textEditor",
@@ -236,7 +236,7 @@ test("a precomposed single-scalar key is delivered as a character (w2s016)", asy
 
 // Probe: InputEventEncoder.encodeKey forwards only a key whose event.key is a
 // single Unicode scalar; the wire key:character payload itself carries one
-// scalar (WebSurfaceInputParser takes decoded.first), so dropping a multi-scalar
+// scalar (HostWireInputParser takes decoded.first), so dropping a multi-scalar
 // grapheme keydown matches the wire shape rather than a clear contract breach.
 // A real keyboard rarely fires keydown with such a key. Recorded as a probe.
 test("a multi-code-point grapheme key is dropped at the encoder (w2s015 probe)", async ({

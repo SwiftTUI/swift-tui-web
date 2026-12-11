@@ -1,9 +1,9 @@
-import type { CellLocation } from "./InputEventEncoder.ts";
 import type {
-  WebHostScrollRegion,
-  WebHostSurfaceFrame,
-  WebHostSurfaceLinkRow,
-} from "./WebHostSurfaceTransport.ts";
+  HostWireFrame,
+  HostWireLinkRow,
+  HostWireScrollRegion,
+} from "./HostWireTransport.ts";
+import type { CellLocation } from "./InputEventEncoder.ts";
 
 /**
  * The cell-grid geometry a pointer hit-test needs: the surface's bounding
@@ -71,7 +71,7 @@ export function rawCellLocationForEvent(
  * `undefined` when the cell carries no link or the frame published none.
  */
 export function linkTargetAt(
-  links: readonly WebHostSurfaceLinkRow[] | undefined,
+  links: readonly HostWireLinkRow[] | undefined,
   linkTargets: readonly string[] | undefined,
   location: CellLocation,
 ): string | undefined {
@@ -103,7 +103,7 @@ export function linkTargetAt(
  * wheel chains to the page (a scene with no ScrollView stays fully passive).
  */
 export function wheelTargetCanScroll(
-  regions: readonly WebHostScrollRegion[] | undefined,
+  regions: readonly HostWireScrollRegion[] | undefined,
   location: CellLocation,
   deltaX: number,
   deltaY: number,
@@ -131,7 +131,7 @@ export function wheelTargetCanScroll(
 
 /** Directions of finger travel the app can consume at the start of a touch. */
 export function touchPanDirections(
-  frame: WebHostSurfaceFrame | undefined,
+  frame: HostWireFrame | undefined,
   location: CellLocation,
 ) {
   const drag = frame?.dragRegions?.some(
@@ -163,7 +163,7 @@ export function touchPanDirections(
  * Diagonal wheels qualify if either axis has headroom.
  */
 function regionCanScrollInDirection(
-  region: WebHostScrollRegion,
+  region: HostWireScrollRegion,
   deltaX: number,
   deltaY: number,
 ): boolean {

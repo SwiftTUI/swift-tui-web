@@ -11,14 +11,14 @@
 
 import {
   BrowserWASIBridge,
-  type WebHostAccessibilityNode,
+  type HostWireAccessibilityNode,
+  type HostWireCell,
+  type HostWireFrame,
+  type HostWireImage,
+  type HostWireLinkRow,
   type WebHostOutputRecord,
   type WebHostOutputSink,
   WebHostSceneRuntime,
-  type WebHostSurfaceCell,
-  type WebHostSurfaceFrame,
-  type WebHostSurfaceImage,
-  type WebHostSurfaceLinkRow,
   WebSocketSceneBridge,
   type WebSocketSceneSocket,
   type WheelMode,
@@ -61,7 +61,7 @@ function requireScene(id: number): Scene {
   return scene;
 }
 
-function row(text: string, styleIndex = 0): WebHostSurfaceCell[] {
+function row(text: string, styleIndex = 0): HostWireCell[] {
   return [[0, text, Array.from(text).length, styleIndex]];
 }
 
@@ -69,12 +69,9 @@ function fullRows(
   width: number,
   height: number,
   glyph = ".",
-): WebHostSurfaceCell[][] {
+): HostWireCell[][] {
   return Array.from({ length: height }, () =>
-    Array.from(
-      { length: width },
-      (_, x): WebHostSurfaceCell => [x, glyph, 1, 0],
-    ),
+    Array.from({ length: width }, (_, x): HostWireCell => [x, glyph, 1, 0]),
   );
 }
 
@@ -125,10 +122,10 @@ const scene = {
 
   present(
     id: number,
-    frame: Partial<WebHostSurfaceFrame> & { width: number; height: number },
+    frame: Partial<HostWireFrame> & { width: number; height: number },
   ): void {
     const scene = requireScene(id);
-    const complete: WebHostSurfaceFrame = {
+    const complete: HostWireFrame = {
       version: 2,
       styles: [null],
       rows: [],
@@ -156,7 +153,7 @@ const scene = {
 
   presentAccessibility(
     id: number,
-    nodes: WebHostAccessibilityNode[],
+    nodes: HostWireAccessibilityNode[],
     width = 40,
     height = 12,
   ): void {
@@ -164,7 +161,7 @@ const scene = {
       width,
       height,
       styles: [null],
-      rows: Array.from({ length: height }, () => [] as WebHostSurfaceCell[]),
+      rows: Array.from({ length: height }, () => [] as HostWireCell[]),
       accessibilityTree: nodes,
     });
   },
@@ -534,7 +531,7 @@ const socket = {
   },
 
   surfaceFrame(epoch: number, gen: number, text: string): string {
-    const frame: WebHostSurfaceFrame = {
+    const frame: HostWireFrame = {
       version: 2,
       epoch,
       gen,
@@ -587,8 +584,8 @@ window.__w2 = scene;
 window.__w2socket = socket;
 
 export type {
-  WebHostAccessibilityNode,
-  WebHostSurfaceFrame,
-  WebHostSurfaceImage,
-  WebHostSurfaceLinkRow,
+  HostWireAccessibilityNode,
+  HostWireFrame,
+  HostWireImage,
+  HostWireLinkRow,
 };

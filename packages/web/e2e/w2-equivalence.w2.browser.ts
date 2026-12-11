@@ -4,7 +4,7 @@
 // shared cross-host oracle (plan Stage 1: S1/T1 test the oracle). Contracts:
 // the web README renderers/accessibility sections and HOST-WIRE-CONTRACT.md.
 import { expect, test } from "@playwright/test";
-import type { WebHostAccessibilityNode } from "./w2-adversarial.fixture.ts";
+import type { HostWireAccessibilityNode } from "./w2-adversarial.fixture.ts";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
@@ -15,7 +15,7 @@ test.afterEach(async ({ page }) => {
   await page.evaluate(() => window.__w2?.disposeAll()).catch(() => {});
 });
 
-const tree: WebHostAccessibilityNode[] = [
+const tree: HostWireAccessibilityNode[] = [
   { id: "root", role: "group", label: "Root", rect: [0, 0, 40, 12] },
   {
     id: "root/title",
@@ -92,7 +92,7 @@ test("the focus ring occupies the same cell rectangle in both painters (w2s046)"
   page,
 }) => {
   const rings = await page.evaluate(async () => {
-    const focused: WebHostAccessibilityNode[] = [
+    const focused: HostWireAccessibilityNode[] = [
       {
         id: "field",
         role: "textField",

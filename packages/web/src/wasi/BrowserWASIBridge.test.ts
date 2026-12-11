@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import {
   MAX_IMAGE_RECOVERY_ID_BYTES,
   MAX_OUTSTANDING_IMAGE_RECOVERY_IDS,
-} from "../WebHostSurfaceTransport.ts";
+} from "../HostWireTransport.ts";
 import {
   decodeWebHostTerminalRenderStyleBase64,
   encodeWebHostTerminalRenderStyleBase64,

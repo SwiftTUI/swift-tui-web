@@ -2,8 +2,8 @@ import {
   BrowserWASIBridge,
   type BrowserWASIOutputSink,
   createWebHostApp,
+  type HostWireFrame,
   type WebHostAppController,
-  type WebHostSurfaceFrame,
 } from "../dist/index.js";
 import {
   collectWasmEngineProbeSignals,
@@ -20,7 +20,7 @@ const capabilities = {
   sharedArrayBuffer: typeof SharedArrayBuffer === "function",
   userAgent: navigator.userAgent,
 };
-const frames: Record<string, WebHostSurfaceFrame> = {};
+const frames: Record<string, HostWireFrame> = {};
 const frameCounts: Record<string, number> = {};
 const errors: string[] = [];
 const bridges: ObservedBridge[] = [];
@@ -35,7 +35,7 @@ const controlSamples: {
   composite?: number;
 }[] = [];
 let controlSampling = false;
-const decodedAt = new WeakMap<WebHostSurfaceFrame, number>();
+const decodedAt = new WeakMap<HostWireFrame, number>();
 document.addEventListener(
   "keydown",
   (event) => {

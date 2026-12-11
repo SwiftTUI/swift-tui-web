@@ -1,4 +1,4 @@
-import type { WebHostSurfaceStyle } from "./WebHostSurfaceTransport.ts";
+import type { HostWireStyle } from "./HostWireTransport.ts";
 import type { ResolvedWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
 /**
@@ -8,7 +8,7 @@ import type { ResolvedWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
  */
 export function fontForStyle(
   terminalStyle: ResolvedWebHostTerminalStyle,
-  style?: WebHostSurfaceStyle | null,
+  style?: HostWireStyle | null,
 ): string {
   const emphasis = style?.em ?? 0;
   const italic = (emphasis & 2) !== 0 ? "italic " : "";

@@ -1,8 +1,5 @@
+import type { HostWireCell, HostWireFrame } from "./HostWireTransport.ts";
 import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
-import type {
-  WebHostSurfaceCell,
-  WebHostSurfaceFrame,
-} from "./WebHostSurfaceTransport.ts";
 
 interface Fragment {
   start: number;
@@ -19,7 +16,7 @@ export class DomParagraphs {
   private readonly owners: Int32Array;
   private readonly width: number;
 
-  constructor(frame: WebHostSurfaceFrame, layer: HTMLElement) {
+  constructor(frame: HostWireFrame, layer: HTMLElement) {
     this.width = frame.width;
     this.key = JSON.stringify([frame.width, frame.height, frame.paragraphs]);
     this.owners = new Int32Array(frame.width * frame.height);
@@ -88,12 +85,12 @@ export class DomParagraphs {
     return this.owners[y * this.width + x] ?? 0;
   }
 
-  split(y: number, cell: WebHostSurfaceCell): WebHostSurfaceCell[] {
+  split(y: number, cell: HostWireCell): HostWireCell[] {
     const [x, text, span, style] = cell;
     // ASCII batched runs can cross a paragraph edge. A supplied Unicode cluster
     // remains indivisible, including a wide cluster clipped at the viewport.
     if (text.length !== span || !/^[\x20-\x7e]*$/.test(text)) return [cell];
-    const result: WebHostSurfaceCell[] = [];
+    const result: HostWireCell[] = [];
     let start = x;
     for (let column = x + 1; column <= x + span; column++) {
       if (

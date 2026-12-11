@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import type { WebHostAccessibilityNode } from "../dist/index.js";
+import type { HostWireAccessibilityNode } from "../dist/index.js";
 import type {} from "./AccessibilityActions.browser.ts";
 
 // Fixtures contain public sample text; secure-field checks retain no payloads.
 test.use({ trace: "off", screenshot: "off", video: "off" });
-const editor: WebHostAccessibilityNode = {
+const editor: HostWireAccessibilityNode = {
   id: "editor",
   actionTarget: "editor:1",
   role: "textEditor",
@@ -368,7 +368,7 @@ for (const renderer of ["canvas", "dom"] as const) {
         document.body.style.userSelect = "none";
         document.body.style.setProperty("-webkit-user-select", "none");
         const api = window.accessibilityActions;
-        const nodes: WebHostAccessibilityNode[] = [
+        const nodes: HostWireAccessibilityNode[] = [
           {
             id: "heading",
             role: "heading(level: 2)",

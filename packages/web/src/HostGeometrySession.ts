@@ -2,7 +2,7 @@ import {
   type HostGeometryRequest,
   isHostGeometryRequest,
 } from "./HostGeometryProtocol.ts";
-import type { WebHostSurfaceFrame } from "./WebHostSurfaceTransport.ts";
+import type { HostWireFrame } from "./HostWireTransport.ts";
 
 /** Bounded correlation state; no frame history or growing request table. */
 export class HostGeometrySession {
@@ -45,7 +45,7 @@ export class HostGeometrySession {
     this.latest = Object.freeze({ ...geometry });
   }
 
-  observe(frame: WebHostSurfaceFrame): void {
+  observe(frame: HostWireFrame): void {
     if (frame.geometryRevision === 0) this.acknowledged = true;
   }
 
@@ -60,7 +60,7 @@ export class HostGeometrySession {
     return this.latest;
   }
 
-  canPresent(frame: WebHostSurfaceFrame | undefined): boolean {
+  canPresent(frame: HostWireFrame | undefined): boolean {
     if (!this.acknowledged) return frame?.geometryRevision === undefined;
     return (
       !!frame &&
@@ -74,7 +74,7 @@ export class HostGeometrySession {
     );
   }
 
-  didPresent(frame: WebHostSurfaceFrame | undefined): void {
+  didPresent(frame: HostWireFrame | undefined): void {
     if (!this.canPresent(frame))
       throw new Error("Presentation does not match requested geometry");
     this.presentedRevision = frame?.geometryRevision;

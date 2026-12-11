@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import {
+  type HostWireFrame,
   WebHostOutputDecoder,
   type WebHostOutputRecord,
-  type WebHostSurfaceFrame,
-} from "./WebHostSurfaceTransport.ts";
+} from "./HostWireTransport.ts";
 
-const full = (fields: Record<string, unknown> = {}): WebHostSurfaceFrame => ({
+const full = (fields: Record<string, unknown> = {}): HostWireFrame => ({
   version: 2,
   epoch: 1,
   gen: 1,
@@ -29,7 +29,7 @@ const delta = (fields: Record<string, unknown> = {}) => ({
 });
 const bytes = (value: unknown) =>
   new TextEncoder().encode(`\x1esurface:${JSON.stringify(value)}\n`);
-function surface(record: WebHostOutputRecord | undefined): WebHostSurfaceFrame {
+function surface(record: WebHostOutputRecord | undefined): HostWireFrame {
   expect(record?.type).toBe("surface");
   if (record?.type !== "surface") throw new Error("fixture expected surface");
   return record.frame;

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { encodeRenderStyleControlMessage } from "./WebHostSurfaceTransport.ts";
+import { encodeRenderStyleControlMessage } from "./HostWireTransport.ts";
 import {
   WebSocketSceneBridge,
   type WebSocketSceneSocket,

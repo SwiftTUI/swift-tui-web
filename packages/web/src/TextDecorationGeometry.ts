@@ -1,11 +1,11 @@
 import type { GlyphGeometrySink } from "./GlyphGeometry.ts";
-import type { WebHostSurfaceLineStyle } from "./WebHostSurfaceTransport.ts";
+import type { HostWireLineStyle } from "./HostWireTransport.ts";
 
 /** One CSS-pixel stroke, with phase anchored to the surface's left edge.
  * Callers clip to the cell allocation. Both backends consume this geometry. */
 export function emitTextDecoration(
   sink: GlyphGeometrySink,
-  pattern: WebHostSurfaceLineStyle["pattern"],
+  pattern: HostWireLineStyle["pattern"],
   x: number,
   y: number,
   width: number,

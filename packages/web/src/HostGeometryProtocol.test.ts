@@ -4,11 +4,11 @@ import { encodeGeometryControlMessage } from "./HostGeometryProtocol.ts";
 import {
   encodeMouseInputMessage,
   WebHostOutputDecoder,
-} from "./WebHostSurfaceTransport.ts";
+} from "./HostWireTransport.ts";
 
 test("canonical Swift geometry corpus preserves decoder baselines through rejected layouts and loss", () => {
   const decoder = new WebHostOutputDecoder();
-  expect(corpus.producer).toBe("SwiftTUIRuntime.WebSurfaceFrameEncoder");
+  expect(corpus.producer).toBe("SwiftTUIRuntime.HostWireFrameEncoder");
   for (const entry of corpus.cases) {
     const records = decoder.feed(new TextEncoder().encode(entry.record));
     expect(records.map((record) => record.type)).toEqual([entry.expected]);
