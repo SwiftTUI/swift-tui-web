@@ -700,7 +700,7 @@ falls back to in-memory choices. Connection credentials are never stored.
 Embedders with their own accessible settings may use `accessibilitySettings: false`.
 
 `WebHostTerminalStyle` accepts `reduceMotion`, `contrast` (`standard` or `increased`),
-`differentiateWithoutColor`, `reduceTransparency` and `colorProfile`. An explicit
+`differentiateWithoutColor`, `reduceTransparency` and `accessibilityPalette`. An explicit
 boolean `false` overrides detection. Setting a field to `undefined` returns it to
 automatic detection. Stored user choices override initial host style options;
 subsequent `app.setStyle` calls update the controls and every retained scene.
@@ -711,7 +711,7 @@ increased contrast and differentiation without hue. Browsers that do not expose
 a preference leave it unspecified. No screen-reader detection is used. Swift
 receives the choices over both style transports; explicit runtime/CLI choices
 have precedence over browser detection, and authored subtree overrides apply
-locally. Color-profile propagation alone is not a whole-app contrast or WCAG claim.
+locally. Palette propagation alone is not a whole-app contrast or WCAG claim.
 
 ## Assistive focus and named navigation
 

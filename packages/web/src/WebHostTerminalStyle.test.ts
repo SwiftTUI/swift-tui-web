@@ -161,7 +161,7 @@ test("live detection fills unspecified preferences and explicit false wins", () 
       contrast: "standard" as const,
       differentiateWithoutColor: false,
       reduceTransparency: false,
-      colorProfile: "monochrome" as const,
+      accessibilityPalette: "monochrome" as const,
     };
     expect(resolveWebHostAccessibilityPreferences(explicit)).toEqual(explicit);
     const encoded = resolveWebHostTerminalRenderStyle(explicit);
@@ -170,14 +170,14 @@ test("live detection fills unspecified preferences and explicit false wins", () 
       contrast: "standard",
       differentiateWithoutColor: "false",
       reduceTransparency: "false",
-      colorProfile: "monochrome",
+      accessibilityPalette: "monochrome",
     });
     const automatic = mergeWebHostTerminalStyle(explicit, {
       reduceMotion: undefined,
       contrast: undefined,
       differentiateWithoutColor: undefined,
       reduceTransparency: undefined,
-      colorProfile: undefined,
+      accessibilityPalette: undefined,
     });
     expect(resolveWebHostAccessibilityPreferences(automatic).reduceMotion).toBe(
       true,
