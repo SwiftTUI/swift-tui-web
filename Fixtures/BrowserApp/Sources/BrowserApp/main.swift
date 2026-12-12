@@ -84,8 +84,8 @@ struct DeepWorkload: View {
 
 struct ImageWorkload: View {
   private let frames = [
-    AnimatedImageFrame(width: 1, height: 1, pixels: [.init(red: 255, green: 0, blue: 0)]),
-    AnimatedImageFrame(width: 1, height: 1, pixels: [.init(red: 0, green: 0, blue: 255)]),
+    try! AnimatedImageFrame(width: 1, height: 1, pixels: [.init(red: 255, green: 0, blue: 0)]),
+    try! AnimatedImageFrame(width: 1, height: 1, pixels: [.init(red: 0, green: 0, blue: 255)]),
   ]
   var body: some View {
     VStack {
