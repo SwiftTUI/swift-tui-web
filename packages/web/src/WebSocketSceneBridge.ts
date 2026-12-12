@@ -390,7 +390,7 @@ export class WebSocketSceneBridge implements WebHostSceneBridge {
         void sink.writeClipboard?.(record.text);
         break;
       case "runtimeIssue":
-        sink.notifyRuntimeIssue?.(record.issue);
+        sink.notifyRuntimeIssue?.(record.issue, record.raisedByPage);
         break;
       case "frameDiagnostic":
         sink.recordFrameDiagnostic?.(record.diagnostic);

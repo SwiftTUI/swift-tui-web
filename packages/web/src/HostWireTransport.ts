@@ -399,6 +399,11 @@ export interface HostWireFrame {
   geometryRevision?: number;
   /** Producer-constrained common viewport; pointer input must echo this revision. */
   viewportRevision?: number;
+  /**
+   * Whether the application is a debug build. Only a full frame on the wire
+   * carries it. The page shows the application's runtime issues then.
+   */
+  debugBuild?: boolean;
   width: number;
   height: number;
   styles: Array<HostWireStyle | null>;
@@ -470,8 +475,11 @@ export interface HostWireRuntimeIssue {
   code: string;
   message: string;
   description: string;
+  /** Who caused the issue: app, terminal, host, system or framework. */
+  origin?: string;
   identity?: string;
-  source?: string;
+  /** The type of the view whose body raised the issue. */
+  viewType?: string;
 }
 
 export interface HostWireFrameDiagnosticRecord {
@@ -483,7 +491,12 @@ export interface HostWireFrameDiagnosticRecord {
 export type WebHostOutputRecord =
   | { type: "surface"; frame: HostWireFrame }
   | { type: "clipboard"; text: string }
-  | { type: "runtimeIssue"; issue: HostWireRuntimeIssue }
+  | {
+      type: "runtimeIssue";
+      issue: HostWireRuntimeIssue;
+      /** Set when this decoder raised the issue, and not the application. */
+      raisedByPage?: true;
+    }
   | { type: "frameDiagnostic"; diagnostic: HostWireFrameDiagnosticRecord }
   | {
       type: "surfaceDropped";
@@ -503,7 +516,7 @@ export interface WebHostOutputSink {
     recoveredImagePayloadIds?: readonly string[],
   ): void;
   writeClipboard?(text: string): void | Promise<void>;
-  notifyRuntimeIssue?(issue: HostWireRuntimeIssue): void;
+  notifyRuntimeIssue?(issue: HostWireRuntimeIssue, raisedByPage?: true): void;
   recordFrameDiagnostic?(diagnostic: HostWireFrameDiagnosticRecord): void;
   writeOutput?(text: string): void;
   writeError?(text: string): void;
@@ -848,8 +861,10 @@ export class WebHostOutputDecoder {
       if (declaresUnsupportedHostWireVersion(frame)) {
         return {
           type: "runtimeIssue",
+          raisedByPage: true,
           issue: {
             severity: "error",
+            origin: "host",
             code: "surface.unsupportedVersion",
             message: `SwiftTUI surface version ${frame.version} is not the supported ${SUPPORTED_HOST_WIRE_VERSION}`,
             description:
@@ -1106,8 +1121,9 @@ function isHostWireRuntimeIssue(value: unknown): value is HostWireRuntimeIssue {
     typeof record.code === "string" &&
     typeof record.message === "string" &&
     typeof record.description === "string" &&
+    (record.origin === undefined || typeof record.origin === "string") &&
     (record.identity === undefined || typeof record.identity === "string") &&
-    (record.source === undefined || typeof record.source === "string")
+    (record.viewType === undefined || typeof record.viewType === "string")
   );
 }
 

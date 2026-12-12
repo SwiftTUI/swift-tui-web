@@ -76,6 +76,103 @@ test.each(["error", "warning"] as const)(
   },
 );
 
+test.each([true, false])(
+  "the page shows runtime issues only for a debug build (%p)",
+  async (debugBuild) => {
+    const dom = installFakeDOM();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const bridge = new BrowserWASIBridge({
+        sceneId: "main",
+        columns: 4,
+        rows: 2,
+      });
+      const runtime = new WebHostSceneRuntime({
+        mount: new FakeElement("div") as unknown as HTMLElement,
+        descriptor: { id: "main", title: "Main", isDefault: true },
+        style: {},
+        bridge,
+        onInput: () => {},
+      });
+      await runtime.mount();
+      const shown = () =>
+        runtime.terminalMount.children.find(
+          (child) => child.className === "webhost-scene__diagnostic",
+        )?.textContent ?? "";
+      const issue = (description: string) =>
+        encoder.encode(
+          `\u001eruntimeIssue:${JSON.stringify({ severity: "warning", code: "test.issue", message: "m", description, origin: "app", viewType: "App.Rows" })}\n`,
+        );
+      const logLine =
+        "2026-12-11T10:15:30.123Z SwiftTUI runtime warning [test.log] from app m\n";
+
+      bridge.stdout.write(issue("before the first frame"));
+      expect(shown()).toBe("");
+      const frame = transportFixture("host-wire-styled");
+      bridge.stdout.write(
+        encoder.encode(
+          debugBuild
+            ? frame.replace('"version":4', '"version":4,"debugBuild":true')
+            : frame,
+        ),
+      );
+      bridge.stdout.write(issue("after it"));
+      bridge.stderr.write(logLine);
+      expect(shown()).toBe(
+        debugBuild ? `before the first frame\nafter it\n${logLine}` : "",
+      );
+
+      // The last words of an application that stopped are always shown.
+      bridge.stderr.write("Fatal error: the app stopped\n");
+      expect(shown().endsWith("Fatal error: the app stopped\n")).toBe(true);
+      expect(warn.mock.calls.flat()).toEqual([
+        "before the first frame",
+        "after it",
+      ]);
+      expect(error.mock.calls.flat()).toEqual([
+        logLine.trimEnd(),
+        "Fatal error: the app stopped",
+      ]);
+      runtime.dispose();
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+      dom.restore();
+    }
+  },
+);
+
+test("the page always shows an issue that it raised itself", async () => {
+  const dom = installFakeDOM();
+  const error = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const bridge = new BrowserWASIBridge({
+      sceneId: "main",
+      columns: 4,
+      rows: 2,
+    });
+    const runtime = new WebHostSceneRuntime({
+      mount: new FakeElement("div") as unknown as HTMLElement,
+      descriptor: { id: "main", title: "Main", isDefault: true },
+      style: {},
+      bridge,
+      onInput: () => {},
+    });
+    await runtime.mount();
+    bridge.stdout.write(encoder.encode('\u001esurface:{"version":3}\n'));
+    expect(
+      runtime.terminalMount.children.find(
+        (child) => child.className === "webhost-scene__diagnostic",
+      )?.textContent,
+    ).toContain("version 3");
+    runtime.dispose();
+  } finally {
+    error.mockRestore();
+    dom.restore();
+  }
+});
+
 test("hidden scenes stay out of layout even after style updates", () => {
   const dom = installFakeDOM();
   try {

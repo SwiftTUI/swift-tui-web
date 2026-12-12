@@ -592,8 +592,11 @@ deferred.
 ## Notes
 
 - Scene switching is controller-managed and retains existing scene runtimes.
-- Runtime issues appear in diagnostic output and the browser console:
-  errors use `console.error`, warnings use `console.warn`.
+- Runtime issues go to the browser console: errors use `console.error`,
+  warnings use `console.warn`. The page shows them too when the application is
+  a debug build. Text that a WASI application writes to standard error goes to
+  both. See
+  [Where reports go](https://github.com/SwiftTUI/swift-tui/blob/main/docs/DIAGNOSTICS.md).
 - Terminal styling is host-owned through `WebHostTerminalStyle`, which carries
   one active palette/theme pair plus the runtime payload sent into SwiftTUI.
 - Hosts with multiple themes swap entire `WebHostTerminalStyle` objects. The

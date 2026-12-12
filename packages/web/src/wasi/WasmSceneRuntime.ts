@@ -298,13 +298,16 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
       bytesWritten === 0
         ? `Dropped ${bytesRemaining} byte(s) of terminal input: the app did not read from its input queue within 500 ms.`
         : `Delivered ${bytesWritten} byte(s) of terminal input and dropped ${bytesRemaining}: the app did not drain its input queue within 500 ms.`;
-    this.notifyRuntimeIssue({
-      severity: "warning",
-      code: "web.input.queueDeadlineExceeded",
-      message,
-      description: `SwiftTUI runtime warning [web.input.queueDeadlineExceeded] ${message}`,
-      source: "web-host",
-    });
+    this.notifyRuntimeIssue(
+      {
+        severity: "warning",
+        code: "web.input.queueDeadlineExceeded",
+        message,
+        description: `SwiftTUI runtime warning [web.input.queueDeadlineExceeded] ${message}`,
+        origin: "host",
+      },
+      true,
+    );
   }
 
   protected override onRuntimeSuspensionChange(suspended: boolean): void {

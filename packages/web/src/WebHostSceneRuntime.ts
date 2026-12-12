@@ -66,6 +66,10 @@ import {
 // Keep these checks at the use sites so bundlers remove the unused imports.
 declare const SWIFTTUI_WEB_RENDERER: "canvas" | "dom" | undefined;
 
+const maximumDiagnosticText = 16384;
+/** A line of the run log of a WASI application, which is its standard error. */
+const runLogLine = /^\d{4}-\d\d-\d\dT[\d:.]+Z SwiftTUI runtime /;
+
 export interface WebHostSceneBridge {
   bindOutput(sink: WebHostOutputSink): void;
   resize(
@@ -345,6 +349,10 @@ export class WebHostSceneRuntime {
   private accessibilityTree?: AccessibilityTreeMounter;
   private readonly chrome: HTMLElement;
   private diagnosticText?: HTMLElement;
+  /** Whether the application is a debug build. Unknown until its first frame. */
+  private debugBuild?: boolean;
+  /** Issues that arrived before the first frame said whether to show them. */
+  private issuesBeforeFirstFrame = "";
   private resizeObserver?: ResizeObserver;
   private detachMetricObservers?: () => void;
   private nativePointerGesture = false;
@@ -526,6 +534,7 @@ export class WebHostSceneRuntime {
 
     this.bridge?.bindOutput({
       resetSurfaceSession: () => {
+        this.debugBuild = undefined;
         this.accessibilityTree?.resetSession();
         this.awaitingConnectionFrame = true;
         this.currentFrame = undefined;
@@ -543,11 +552,12 @@ export class WebHostSceneRuntime {
       presentSurface: (frame, recoveredImagePayloadIds) =>
         this.presentSurface(frame, recoveredImagePayloadIds),
       writeClipboard: (text) => this.writeClipboard(text),
-      notifyRuntimeIssue: (issue) => this.notifyRuntimeIssue(issue),
+      notifyRuntimeIssue: (issue, raisedByPage) =>
+        this.notifyRuntimeIssue(issue, raisedByPage),
       recordFrameDiagnostic: (diagnostic) =>
         this.recordFrameDiagnostic(diagnostic),
       writeOutput: (text) => this.writeOutput(text),
-      writeError: (text) => this.writeOutput(text),
+      writeError: (text) => this.writeError(text),
     });
 
     this.applyStyle(this.currentStyle);
@@ -687,20 +697,60 @@ export class WebHostSceneRuntime {
       this.terminalMount.appendChild(diagnosticText);
     }
     this.diagnosticText.textContent =
-      `${this.diagnosticText.textContent ?? ""}${text}`.slice(-16384);
+      `${this.diagnosticText.textContent ?? ""}${text}`.slice(
+        -maximumDiagnosticText,
+      );
   }
 
-  notifyRuntimeIssue(issue: HostWireRuntimeIssue): void {
+  /**
+   * Reports an issue to the console. The page shows it too when the
+   * application is a debug build: its developer can act on it, and its users
+   * cannot. An issue that this page raised is always shown, because it says why
+   * the page has no frame or lost input.
+   */
+  notifyRuntimeIssue(issue: HostWireRuntimeIssue, raisedByPage?: true): void {
     if (this.disposed) return;
     if (issue.severity === "error") {
       console.error(issue.description);
     } else {
       console.warn(issue.description);
     }
-    // Into the mount, not only the console: a runtime issue is the app telling
-    // the user something went wrong, and a console line is invisible to anyone
-    // who is not already looking at devtools.
-    this.writeOutput(`${issue.description}\n`);
+    const line = `${issue.description}\n`;
+    if (raisedByPage) this.writeOutput(line);
+    else this.showInDebugBuild(line);
+  }
+
+  private showInDebugBuild(text: string): void {
+    if (this.debugBuild) this.writeOutput(text);
+    else if (this.debugBuild === undefined)
+      this.issuesBeforeFirstFrame = (this.issuesBeforeFirstFrame + text).slice(
+        -maximumDiagnosticText,
+      );
+  }
+
+  private learnBuild(frame: HostWireFrame): void {
+    if (this.debugBuild !== undefined) return;
+    this.debugBuild = frame.debugBuild === true;
+    const text = this.issuesBeforeFirstFrame;
+    this.issuesBeforeFirstFrame = "";
+    if (text && this.debugBuild) this.writeOutput(text);
+  }
+
+  /**
+   * Shows what a WASI application wrote to standard error. The last words of an
+   * application that stopped are among it, so the page always shows them. A
+   * line of the application's run log is a runtime issue, and follows the rule
+   * for those.
+   */
+  private writeError(text: string): void {
+    if (this.disposed) return;
+    console.error(text.trimEnd());
+    let other = "";
+    for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+      if (runLogLine.test(line)) this.showInDebugBuild(line);
+      else other += line;
+    }
+    if (other) this.writeOutput(other);
   }
 
   private recordFrameDiagnostic(
@@ -791,6 +841,7 @@ export class WebHostSceneRuntime {
     recoveredImagePayloadIds?: readonly string[],
   ): void {
     if (this.disposed) return;
+    this.learnBuild(frame);
     if (this.domGeometry) {
       this.geometrySession.observe(frame);
       this.sendGeometryIfNeeded();

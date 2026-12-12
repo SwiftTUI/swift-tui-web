@@ -225,7 +225,7 @@ test("decoder reads typed runtime issue records", () => {
       '\u001EruntimeIssue:{"severity":"warning","code":"toolbar.unhostedItems",' +
         '"message":"Toolbar item was not rendered",' +
         '"description":"SwiftTUI runtime warning [toolbar.unhostedItems] Toolbar item was not rendered",' +
-        '"identity":"root/body","source":".toolbarItem(...)"}\n',
+        '"origin":"app","identity":"root/body","viewType":"App.Body"}\n',
     ),
   );
 
@@ -238,8 +238,9 @@ test("decoder reads typed runtime issue records", () => {
         message: "Toolbar item was not rendered",
         description:
           "SwiftTUI runtime warning [toolbar.unhostedItems] Toolbar item was not rendered",
+        origin: "app",
         identity: "root/body",
-        source: ".toolbarItem(...)",
+        viewType: "App.Body",
       },
     },
   ]);
