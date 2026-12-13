@@ -53,6 +53,19 @@ browser-safe runtime. Thus, any bundler can import the runtime.
 that produces it is
 [`swift-tui-counter-demo/WebExample`](https://github.com/SwiftTUI/swift-tui-counter-demo/tree/main/WebExample).
 
+## Development branch
+
+The counter demo on `1.0.0-dev` downloads both packages from `dev-packages/`
+on this branch. They support wire version 4. The release instructions below
+apply to released packages.
+
+After changing package sources, run `bun install --frozen-lockfile` and
+`bun run pack:dev N` with a greater integer than the one in
+`dev-packages/current.json`. Commit the two new archives and that file before
+updating the demo URLs. Never overwrite an archive. Keep old URLs available
+for existing locks. Run `bun run pack:dev --check` to verify the source and
+archive hashes without rebuilding.
+
 ## Installation
 
 Both packages publish to npm as ESM with bundled TypeScript declarations. You
