@@ -193,3 +193,22 @@ console.log(
     ? `SwiftTUI DOM demo: ${server.url}`
     : `SwiftTUI browser journey fixture: ${server.url}`,
 );
+
+// Playwright normally stops its subprocess group. It cannot do so if the
+// runner itself is killed. The shell that starts Bun may still be alive.
+const owner = process.env.SWIFTTUI_BROWSER_JOURNEY_OWNER;
+if (owner) {
+  const pid = Number(owner);
+  if (!Number.isSafeInteger(pid) || pid < 1)
+    throw new Error("Invalid Playwright PID");
+  const watchdog = setInterval(() => {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") return;
+      clearInterval(watchdog);
+      void server.stop(true);
+    }
+  }, 500);
+  watchdog.unref();
+}

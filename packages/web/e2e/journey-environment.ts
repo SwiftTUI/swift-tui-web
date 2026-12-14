@@ -12,8 +12,26 @@ if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65_535) {
   );
 }
 
-export const browserJourneyPort = parsedPort;
-export const browserJourneyOrigin = `http://127.0.0.1:${browserJourneyPort}`;
+// Playwright exports the named capture to its workers. Bind the socket
+// once in Bun so no other job can claim the port between lookup and listen.
+export function browserJourneyServer(cwd?: string) {
+  return {
+    command: "bun run serve.ts",
+    cwd,
+    env: { SWIFTTUI_BROWSER_JOURNEY_OWNER: String(process.pid) },
+    wait: {
+      stdout:
+        /SwiftTUI browser journey fixture: (?<PLAYWRIGHT_TEST_BASE_URL>http:\/\/127\.0\.0\.1:\d+)\//,
+    },
+    timeout: 120_000,
+    reuseExistingServer: false,
+  };
+}
+
+export const browserJourneyPort =
+  configuredPort === undefined && process.env.SWIFTTUI_BROWSER_JOURNEY_OWNER
+    ? 0
+    : parsedPort;
 
 // Qualification policy: same-origin assets, WASM compilation and runtime styles.
 export const browserFixtureCSP =

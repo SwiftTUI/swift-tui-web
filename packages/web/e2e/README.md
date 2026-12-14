@@ -36,9 +36,17 @@ independent browser jobs (`fail-fast: false`). Each job uploads its reports even
 on failure. Build output is uploaded separately; compiler/package failures are
 distinguishable from browser/runtime failures.
 
-Set `SWIFTTUI_BROWSER_JOURNEY_PORT` to move both the fixture server and
-Playwright client from their default port of `4173`; the value must be an
-integer from 1 through 65535.
+Playwright starts a server on a free loopback port and reads the bound URL
+from its startup message. The interactive demo defaults to `4173`. To choose a
+fixed port for either, set `SWIFTTUI_BROWSER_JOURNEY_PORT` to an integer from
+1 through 65535.
+
+To check server cleanup after building the fixture, leave another service on
+port 4173 and run `bun run test:browser:built BrowserNavigation --project chromium`.
+The test must pass without using that service. Repeat with a free port set
+explicitly, then terminate the Playwright process while the test is running.
+Within a few seconds the fixture's `/health` endpoint must be unreachable and
+the same command must be able to bind the port again.
 
 For an interactive page that starts automatically on navigation and reload,
 run `bun run demo:dom` (or `bun run demo:dom:built` after the packages and fixture

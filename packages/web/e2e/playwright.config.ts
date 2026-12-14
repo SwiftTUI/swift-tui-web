@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices, webkit } from "@playwright/test";
 
-import { browserJourneyOrigin } from "./journey-environment.ts";
+import { browserJourneyServer } from "./journey-environment.ts";
 
 const executablePath = process.env.SWIFTTUI_BROWSER_EXECUTABLE;
 const artifacts = fileURLToPath(
@@ -29,7 +29,6 @@ export default defineConfig({
     ["html", { outputFolder: `${artifacts}/report`, open: "never" }],
   ],
   use: {
-    baseURL: browserJourneyOrigin,
     headless: true,
     screenshot: "only-on-failure",
     trace: "retain-on-failure",
@@ -66,10 +65,5 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: "bun run serve.ts",
-    url: `${browserJourneyOrigin}/health`,
-    timeout: 120_000,
-    reuseExistingServer: false,
-  },
+  webServer: browserJourneyServer(),
 });
