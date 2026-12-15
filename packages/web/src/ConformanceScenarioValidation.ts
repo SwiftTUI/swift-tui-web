@@ -11,9 +11,6 @@ export function validateConformanceScenarioState(
     fail(`${entry.file}: expected at least one expectation`);
   }
   validateDecodePlans(entry, steps);
-  if (entry.kind === "android-abi") {
-    validateAndroidLabels(entry, steps);
-  }
   if (entry.kind === "websocket-channel") {
     validateChannelLifecycle(entry, steps);
   }
@@ -32,30 +29,6 @@ function validateDecodePlans(
       active.add(step.id);
     } else if (step.type === "expect") {
       active.clear();
-    }
-  }
-}
-
-function validateAndroidLabels(
-  entry: ConformanceManifestEntry,
-  steps: ConformanceStep[],
-): void {
-  const labels = new Set<string>();
-  for (const step of steps) {
-    if (step.type !== "androidABI") {
-      continue;
-    }
-    const action = step.value.action;
-    const label = step.value.label;
-    if (action === "sizeQuery") {
-      if (typeof label !== "string" || labels.has(label)) {
-        fail(`${entry.file}: duplicate or invalid size-query label`);
-      }
-      labels.add(label);
-    } else if (action === "copy") {
-      if (typeof label !== "string" || !labels.has(label)) {
-        fail(`${entry.file}: copy uses missing or forward label`);
-      }
     }
   }
 }

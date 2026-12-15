@@ -165,7 +165,7 @@ export interface WebHostSceneRuntimeOptions {
    * Called when the user clicks a hyperlink cell (a click is a pointer-down
    * and pointer-up over the same link target). When unset, `http(s)` targets
    * open in a new tab via `window.open(url, "_blank", "noopener,noreferrer")`
-   * and other schemes are ignored. Mirrors the Android host's tap-to-open.
+   * and other schemes are ignored.
    */
   onOpenHyperlink?: (url: string) => void;
   /**
@@ -863,7 +863,7 @@ export class WebHostSceneRuntime {
   /**
    * The current frame's preferred grid size in cells, when the app published
    * one — the measured pre-minimum content size, for embedders negotiating
-   * with an outer layout system (the Android host's preferred columns/rows).
+   * with an outer layout system.
    */
   get preferredGridSize(): { width: number; height: number } | undefined {
     const frame = this.currentFrame;
@@ -881,8 +881,7 @@ export class WebHostSceneRuntime {
 
   /**
    * The current frame's settled focus indicator, when the app published
-   * one. `prefersTextInput` is what the Android host uses to gate its IME;
-   * embedders can drive virtual-keyboard or focus affordances from it.
+   * one. Embedders can use `prefersTextInput` to show a virtual keyboard.
    */
   get focusIndicator(): HostWireFocusIndicator | undefined {
     const indicator = this.currentFrame?.focusIndicator;
@@ -1324,9 +1323,8 @@ export class WebHostSceneRuntime {
           this.pointerViewportRevision,
         ),
       );
-      // A click — down and up over the same link target — opens the link,
-      // mirroring the Android host's tap-to-open. The app still receives the
-      // pointer messages above.
+      // A click opens the link when the pointer goes down and up over
+      // the same target. The app still receives the pointer messages above.
       if (
         downLinkTarget !== undefined &&
         this.linkTarget(location) === downLinkTarget

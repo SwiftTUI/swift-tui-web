@@ -46,17 +46,6 @@ export function requiredString(value: unknown, context: string): string {
   return value;
 }
 
-export function requiredNonemptyString(
-  value: unknown,
-  context: string,
-): string {
-  const string = requiredString(value, context);
-  if (string.length === 0) {
-    fail(`${context}: expected nonempty string`);
-  }
-  return string;
-}
-
 export function stringArray(value: unknown, context: string): string[] {
   return requiredArray(value, context).map((item, index) =>
     requiredString(item, `${context}[${index}]`),

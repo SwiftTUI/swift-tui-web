@@ -94,7 +94,6 @@ export async function runWebConformanceFixture(
           environment.consumeResyncRequests();
           break;
         }
-        case "androidABI":
         case "channel":
           throw new Error(
             `${fixture.entry.scenario}: ${step.type} is not executable by ${runner}`,

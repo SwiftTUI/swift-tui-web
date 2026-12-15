@@ -192,7 +192,6 @@ function manifestBinding(
     "swift-reference",
     "web-canvas",
     "web-dom",
-    "android",
   ];
   switch (mutationClass) {
     case "control":
@@ -205,7 +204,7 @@ function manifestBinding(
         ? {
             kind: "record",
             stage: "s2",
-            runners: ["swift-reference", "android"],
+            runners: ["swift-reference"],
           }
         : {
             kind: "web-painter",
@@ -218,13 +217,7 @@ function manifestBinding(
       return {
         kind: "record",
         stage: "s1",
-        runners: ["web-canvas", "web-dom", "android"],
-      };
-    case "android-delivery-commit":
-      return {
-        kind: "android-abi",
-        stage: "s3a",
-        runners: ["swift-android-abi"],
+        runners: ["web-canvas", "web-dom"],
       };
     case "websocket-detached-backlog":
       return {

@@ -644,9 +644,9 @@ and must not share a closable result with another owner. The painter supports
 `maxDecodedImageCacheEntries` and `maxDecodedImageCacheBytes` for custom hosts.
 
 Surface records require nonnegative integer grid dimensions no larger than
-2,147,483,647, matching the Android host's grid representation. Malformed full
-or delta records cannot replace the retained decoder baseline. This structural
-constraint is separate from practical canvas-allocation and record-size limits.
+2,147,483,647. Malformed full or delta records cannot replace the retained
+decoder baseline. This structural constraint is separate from practical
+canvas-allocation and record-size limits.
 
 ### WASM execution and engine classification
 

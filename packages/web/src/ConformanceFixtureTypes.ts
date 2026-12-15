@@ -6,17 +6,14 @@ export const CONFORMANCE_RUNNERS = [
   "swift-reference",
   "web-canvas",
   "web-dom",
-  "android",
-  "swift-android-abi",
   "swift-websocket-channel",
 ] as const;
 export const CONFORMANCE_KINDS = [
   "record",
   "web-painter",
-  "android-abi",
   "websocket-channel",
 ] as const;
-export const CONFORMANCE_STAGES = ["s1", "s2", "s3a", "s3b", "s3d"] as const;
+export const CONFORMANCE_STAGES = ["s1", "s2", "s3b", "s3d"] as const;
 export const CONFORMANCE_MUTATION_CLASSES = [
   "control",
   "baseline-loss",
@@ -24,7 +21,6 @@ export const CONFORMANCE_MUTATION_CLASSES = [
   "image-decode-failure",
   "unknown-token",
   "epoch-reanchor",
-  "android-delivery-commit",
   "websocket-detached-backlog",
   "style-append",
   // The only class whose emitted surface payload may fail JSON parsing.
@@ -89,7 +85,6 @@ export type ConformanceStep =
       id: string;
       outcomes: Array<"failure" | "success">;
     }
-  | { type: "androidABI"; value: Record<string, unknown> }
   | { type: "channel"; value: Record<string, unknown> }
   | {
       type: "expect";

@@ -23,9 +23,9 @@ accessible descriptions; numeric range controls retain `aria-valuetext`.
 With the typed action contract, assistive focus, activation,
 adjustment and supported value edits route back to SwiftTUI. The DOM renderer's
 complete assistive-technology and production qualification remains incomplete.
-Thus, the same `App` and `Scene` run in a terminal and on a web page. These two
-packages deliver two of SwiftTUI's five hosts: a **static WASI bundle** and a
-**localhost WebHost**. The framework itself lives in
+The same `App` and `Scene` run in a terminal and on a web page. These two
+packages support a **static WASI bundle** and a **localhost WebHost**.
+The framework itself lives in
 [`SwiftTUI/swift-tui`](https://github.com/SwiftTUI/swift-tui). This repository
 contains the browser deployment packages.
 
@@ -128,7 +128,7 @@ cross-repo fixture-corpus contract live in
 
 - **Read the DocC:** project site and live API reference at <https://swifttui.sh/docs/documentation/>
 - **The framework:** [`SwiftTUI/swift-tui`](https://github.com/SwiftTUI/swift-tui) covers the authoring API, products, and the full platform matrix
-- **The other hosts:** terminal (the default `SwiftTUI` import), native SwiftUI via [`swift-tui-swiftui`](https://github.com/SwiftTUI/swift-tui-swiftui) (macOS · iOS), and Jetpack Compose via [`swift-tui-android`](https://github.com/SwiftTUI/swift-tui-android)
+- **Other hosts** include the terminal (the default `SwiftTUI` import) and native SwiftUI on macOS and iOS via [`swift-tui-swiftui`](https://github.com/SwiftTUI/swift-tui-swiftui).
 - **Questions and issues:** <https://github.com/SwiftTUI/swift-tui-web/issues>
 
 ## License

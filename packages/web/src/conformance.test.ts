@@ -21,13 +21,12 @@ import {
 const fixtureDirectory = join(import.meta.dir, "../../../Fixtures/Transport");
 
 describe("host-wire conformance corpus", () => {
-  test("loads the full twelve-body census including host-only fixtures", async () => {
+  test("loads all eleven fixtures, including the server channel fixture", async () => {
     const corpus = await loadConformanceCorpus(fixtureDirectory);
 
-    expect(corpus.manifest.fixtures).toHaveLength(12);
-    expect(corpus.fixtures.size).toBe(12);
+    expect(corpus.manifest.fixtures).toHaveLength(11);
+    expect(corpus.fixtures.size).toBe(11);
     expect(corpus.manifest.fixtures.map((entry) => entry.file)).toEqual([
-      "conformance-android-delivery-commit.jsonl",
       "conformance-baseline-loss.jsonl",
       "conformance-control.jsonl",
       "conformance-epoch-reanchor.jsonl",
@@ -40,9 +39,8 @@ describe("host-wire conformance corpus", () => {
       "conformance-unknown-token.jsonl",
       "conformance-websocket-detached-backlog.jsonl",
     ]);
-    // The mirror is the full census; only the two host-only stages are
-    // inapplicable to a web runner, and skipping them is allowed solely because
-    // their file, manifest entry, and body hash are all present locally.
+    // The WebSocket server stage runs in Swift. The browser mirror still
+    // validates its manifest entry, fixture body and hash.
     expect(
       corpus.manifest.fixtures
         .filter(
@@ -52,7 +50,7 @@ describe("host-wire conformance corpus", () => {
             ),
         )
         .map((entry) => entry.requiresStage),
-    ).toEqual(["s3a", "s3b"]);
+    ).toEqual(["s3b"]);
     // S3d landed, so the append fixture is part of the active census rather
     // than forbidden from it.
     expect(
@@ -286,28 +284,36 @@ describe("host-wire conformance integrity and schema teeth", () => {
     }
   });
 
-  test("rejects unknown manifest fields, stages, and noncanonical runner order", async () => {
+  test("rejects unknown manifest fields, stages, runners, and noncanonical runner order", async () => {
     const bytes = await readCorpusBytes();
     const manifest = JSON.parse(new TextDecoder().decode(bytes.manifest)) as {
-      fixtures: Array<Record<string, unknown>>;
+      fixtures: ConformanceManifestEntry[];
       formatVersion: number;
-      future?: boolean;
     };
-    const mutations: Array<(value: typeof manifest) => void> = [
-      (value) => {
-        value.future = true;
-      },
-      (value) => {
-        value.fixtures[0]!.requiresStage = "s99";
-      },
-      (value) => {
-        const runnerList = value.fixtures[1]!.runners as string[];
-        [runnerList[0], runnerList[1]] = [runnerList[1]!, runnerList[0]!];
-      },
+    const [first, ...rest] = manifest.fixtures;
+    const withEntry = (fields: Record<string, unknown>) => ({
+      ...manifest,
+      fixtures: [{ ...first, ...fields }, ...rest],
+    });
+    // Check the specific validation errors. Any mutation also invalidates
+    // the manifest hash, which is checked after the schema.
+    const mutations: Array<[unknown, RegExp]> = [
+      [{ ...manifest, future: true }, /manifest: expected keys/],
+      [withEntry({ requiresStage: "s99" }), /requiresStage: unknown value/],
+      [
+        withEntry({ runners: ["unknown-runner"] }),
+        /runners\[0\]: unknown value/,
+      ],
+      [
+        withEntry({ runners: ["web-dom", "web-canvas"] }),
+        /runners: expected duplicate-free canonical order/,
+      ],
+      [
+        withEntry({ runners: ["swift-websocket-channel"] }),
+        /mutation binding does not match/,
+      ],
     ];
-    for (const mutate of mutations) {
-      const changed = structuredClone(manifest);
-      mutate(changed);
+    for (const [changed, expectedError] of mutations) {
       await expect(
         loadConformanceCorpus(fixtureDirectory, {
           manifestBytes: new TextEncoder().encode(
@@ -315,7 +321,7 @@ describe("host-wire conformance integrity and schema teeth", () => {
           ),
           fixtureBytes: bytes.fixtures,
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(expectedError);
     }
   });
 
@@ -402,41 +408,13 @@ describe("host-wire conformance integrity and schema teeth", () => {
         mutationClass: "websocket-detached-backlog",
         kind: "websocket-channel",
       },
-      { mutationClass: "android-delivery-commit", kind: "android-abi" },
     ];
-    const outcomes = bindings.map((binding) => {
-      const label = `${binding.mutationClass}/${binding.kind}`;
-      try {
-        syntheticFixture(steps, binding);
-        return `${label}: admitted`;
-      } catch (error) {
-        return `${label}: ${error instanceof SyntaxError ? "SyntaxError" : String(error).includes("not legal") ? "emit not legal" : String(error)}`;
-      }
-    });
-    expect(outcomes).toEqual(
-      bindings.map(
-        (binding) =>
-          `${binding.mutationClass}/${binding.kind}: ${binding.kind === "android-abi" ? "emit not legal" : "SyntaxError"}`,
-      ),
-    );
+    for (const binding of bindings) {
+      expect(() => syntheticFixture(steps, binding)).toThrow(SyntaxError);
+    }
   });
 
-  test("validates inactive Android labels and channel token lifecycle before execution", () => {
-    expect(() =>
-      syntheticFixture(
-        [
-          { androidABI: { action: "copy", label: "future", capacity: 1 } },
-          { expect: { androidDeliveries: [] } },
-        ],
-        {
-          kind: "android-abi",
-          mutationClass: "android-delivery-commit",
-          requiresStage: "s3a",
-          runners: ["swift-android-abi"],
-        },
-      ),
-    ).toThrow(/missing or forward label/);
-
+  test("validates the channel token lifecycle before execution", () => {
     expect(() =>
       syntheticFixture(
         [
@@ -529,6 +507,16 @@ describe("host-wire conformance integrity and schema teeth", () => {
       gen: 1,
       baselineGen: null,
     };
+    expect(() =>
+      syntheticFixture(
+        [
+          channelExpectation({
+            deliveredRecords: [{ ...fullRecord, raw: fullRaw.trimEnd() }],
+          }),
+        ],
+        channelEntry,
+      ),
+    ).toThrow(/deliveredRecords\[0\]\.raw: expected one LF-terminated/);
     expect(() =>
       syntheticFixture(
         [
@@ -714,7 +702,7 @@ function syntheticFixture(
     mutationClass: "control",
     bodySHA256,
     requiresStage: "s1",
-    runners: ["swift-reference", "web-canvas", "web-dom", "android"],
+    runners: ["swift-reference", "web-canvas", "web-dom"],
     ...overrides,
   };
   return parseConformanceFixture(

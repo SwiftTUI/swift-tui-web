@@ -313,8 +313,8 @@ export type HostWireLinkRow = [row: number, runs: HostWireLinkRun[]];
 export type HostWireFocusSemantics = string;
 
 /**
- * The settled focus indicator for a committed frame — the same derivation
- * the Android host consumes (`prefersTextInput` gates its IME).
+ * The settled focus indicator for a committed frame. `prefersTextInput`
+ * tells the host when a focused control expects text entry.
  */
 export interface HostWireFocusIndicator {
   focusedIdentity?: string;

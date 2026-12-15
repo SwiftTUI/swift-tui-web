@@ -66,8 +66,7 @@ export function rawCellLocationForEvent(
 
 /**
  * The hyperlink destination under `location`, resolved through the frame's
- * per-row link runs and deduplicated `linkTargets` table. Mirrors the Android
- * host's cell hit-test (tap on a linked cell opens its URI). Returns
+ * per-row link runs and deduplicated `linkTargets` table. Returns
  * `undefined` when the cell carries no link or the frame published none.
  */
 export function linkTargetAt(

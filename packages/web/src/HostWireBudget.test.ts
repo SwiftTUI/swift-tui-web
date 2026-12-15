@@ -21,7 +21,7 @@ const base = () => ({
 const wire = (frame: unknown) => prefix + JSON.stringify(frame) + "\n";
 
 function padded(bytes: number): string {
-  // Non-ASCII content distinguishes UTF-8 bytes from JS/Kotlin string lengths.
+  // Non-ASCII content distinguishes UTF-8 bytes from JavaScript string lengths.
   return "é".repeat(Math.floor(bytes / 2)) + "x".repeat(bytes % 2);
 }
 

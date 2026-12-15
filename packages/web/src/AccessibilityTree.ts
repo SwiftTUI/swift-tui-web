@@ -293,9 +293,9 @@ export class AccessibilityTreeMounter {
       : undefined;
     const menuReturn =
       this.pendingMenuReturn ?? reviewedMenu?.properties?.labelledBy?.[0];
-    // Nodes the app marked hidden stay out of the assistive-technology tree,
-    // mirroring the Android host's overlay filter. Hidden is per-node on the
-    // wire, so children of a hidden node re-parent to the mount root.
+    // Nodes the app marked hidden stay out of the assistive-technology tree.
+    // Hidden is per-node on the wire, so children of a hidden node re-parent
+    // to the mount root.
     const visibleNodes = presentationNodes(
       nodes.filter((node) => !node.hidden),
     ).map((node) => ({

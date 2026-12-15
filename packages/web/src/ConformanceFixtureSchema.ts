@@ -22,7 +22,6 @@ import {
   nullablePositiveInteger,
   positiveInteger,
   requiredArray,
-  requiredNonemptyString,
   requiredObject,
   requiredString,
   safeSum,
@@ -84,15 +83,12 @@ function parseStep(
   const payload = object[key];
   switch (key) {
     case "emit": {
-      if (entry.kind === "android-abi") {
-        fail(`${context}: emit is not legal for android-abi`);
-      }
       const record = requiredString(payload, `${context}.emit`);
       validateEmittedRecord(
         record,
         entry.kind === "websocket-channel",
         entry.mutationClass === "non-json-number",
-        context,
+        `${context}.emit`,
       );
       return { type: "emit", record };
     }
@@ -116,9 +112,6 @@ function parseStep(
       return { type: "evictImages", ids };
     }
     case "reconnect": {
-      if (entry.kind === "android-abi") {
-        fail(`${context}: reconnect is not legal for android-abi`);
-      }
       const reconnect = requiredObject(payload, `${context}.reconnect`);
       if (entry.kind === "websocket-channel") {
         exactKeys(reconnect, ["capsAfter"], `${context}.reconnect`);
@@ -163,14 +156,6 @@ function parseStep(
         outcomes,
       };
     }
-    case "androidABI": {
-      if (entry.kind !== "android-abi") {
-        fail(`${context}: androidABI is not legal for ${entry.kind}`);
-      }
-      const action = requiredObject(payload, `${context}.androidABI`);
-      validateAndroidAction(action, `${context}.androidABI`);
-      return { type: "androidABI", value: action };
-    }
     case "channel": {
       if (entry.kind !== "websocket-channel") {
         fail(`${context}: channel is not legal for ${entry.kind}`);
@@ -192,11 +177,7 @@ function parseStep(
           ),
         };
       }
-      if (entry.kind === "android-abi") {
-        validateAndroidExpectation(expectation, `${context}.expect`);
-      } else {
-        validateChannelExpectation(expectation, `${context}.expect`);
-      }
+      validateChannelExpectation(expectation, `${context}.expect`);
       return { type: "expect", value: expectation };
     }
     default:
@@ -368,144 +349,6 @@ function validateResyncRequest(value: unknown, context: string): void {
   fail(`${context}.scope: unknown resync scope`);
 }
 
-function validateAndroidAction(
-  value: Record<string, unknown>,
-  context: string,
-): void {
-  const action = requiredString(value.action, `${context}.action`);
-  switch (action) {
-    case "publish": {
-      exactKeys(
-        value,
-        ["action", "sequence", "width", "height", "rows", "damage"],
-        context,
-      );
-      nonnegativeInteger(value.sequence, `${context}.sequence`);
-      const width = nonnegativeInteger(value.width, `${context}.width`);
-      const height = nonnegativeInteger(value.height, `${context}.height`);
-      const rows = parseGridRows(value.rows, `${context}.rows`);
-      for (const row of rows) {
-        if (
-          row.row >= height ||
-          row.cells.some(
-            (cell) => safeSum(cell.column, cell.span, context) > width,
-          )
-        ) {
-          fail(`${context}: published grid exceeds dimensions`);
-        }
-      }
-      validateDamage(value.damage, height, width, `${context}.damage`);
-      return;
-    }
-    case "sizeQuery":
-      exactKeys(value, ["action", "label"], context);
-      requiredNonemptyString(value.label, `${context}.label`);
-      return;
-    case "copy":
-      exactKeys(value, ["action", "label", "capacity"], context);
-      requiredNonemptyString(value.label, `${context}.label`);
-      nonnegativeInteger(value.capacity, `${context}.capacity`);
-      return;
-    default:
-      fail(`${context}.action: unknown Android action`);
-  }
-}
-
-function validateDamage(
-  value: unknown,
-  height: number,
-  width: number,
-  context: string,
-): void {
-  if (value === null) {
-    return;
-  }
-  const object = exactObject(value, ["rows"], context);
-  let previousRow = -1;
-  for (const [index, row] of requiredArray(
-    object.rows,
-    `${context}.rows`,
-  ).entries()) {
-    const rowContext = `${context}.rows[${index}]`;
-    const item = exactObject(row, ["row", "ranges"], rowContext);
-    const rowNumber = nonnegativeInteger(item.row, `${rowContext}.row`);
-    if (rowNumber <= previousRow || rowNumber >= height) {
-      fail(`${rowContext}.row: invalid damage row`);
-    }
-    previousRow = rowNumber;
-    let previousEnd = -1;
-    for (const [rangeIndex, range] of requiredArray(
-      item.ranges,
-      `${rowContext}.ranges`,
-    ).entries()) {
-      const pair = requiredArray(range, `${rowContext}.ranges[${rangeIndex}]`);
-      if (pair.length !== 2) {
-        fail(`${rowContext}.ranges[${rangeIndex}]: expected pair`);
-      }
-      const start = nonnegativeInteger(
-        pair[0],
-        `${rowContext}.ranges[${rangeIndex}][0]`,
-      );
-      const end = nonnegativeInteger(
-        pair[1],
-        `${rowContext}.ranges[${rangeIndex}][1]`,
-      );
-      if (start >= end || end > width || start < previousEnd) {
-        fail(`${rowContext}.ranges[${rangeIndex}]: invalid range`);
-      }
-      previousEnd = end;
-    }
-  }
-}
-
-function validateAndroidExpectation(
-  value: Record<string, unknown>,
-  context: string,
-): void {
-  exactKeys(value, ["androidDeliveries"], context);
-  for (const [index, delivery] of requiredArray(
-    value.androidDeliveries,
-    `${context}.androidDeliveries`,
-  ).entries()) {
-    const deliveryContext = `${context}.androidDeliveries[${index}]`;
-    const item = exactObject(
-      delivery,
-      ["label", "reported", "capacity", "returned", "copied", "record"],
-      deliveryContext,
-    );
-    requiredNonemptyString(item.label, `${deliveryContext}.label`);
-    nonnegativeInteger(item.reported, `${deliveryContext}.reported`);
-    nonnegativeInteger(item.capacity, `${deliveryContext}.capacity`);
-    nonnegativeInteger(item.returned, `${deliveryContext}.returned`);
-    if (typeof item.copied !== "boolean") {
-      fail(`${deliveryContext}.copied: expected Boolean`);
-    }
-    if (item.copied === false) {
-      if (item.record !== null) {
-        fail(`${deliveryContext}.record: uncopied delivery must be null`);
-      }
-      continue;
-    }
-    const record = exactObject(
-      item.record,
-      ["kind", "epoch", "gen", "baselineGen", "rows"],
-      `${deliveryContext}.record`,
-    );
-    enumValue(
-      record.kind,
-      ["full", "delta"] as const,
-      `${deliveryContext}.record.kind`,
-    );
-    nullableNonnegativeInteger(record.epoch, `${deliveryContext}.record.epoch`);
-    nullableNonnegativeInteger(record.gen, `${deliveryContext}.record.gen`);
-    nullableNonnegativeInteger(
-      record.baselineGen,
-      `${deliveryContext}.record.baselineGen`,
-    );
-    parseGridRows(record.rows, `${deliveryContext}.record.rows`);
-  }
-}
-
 function validateChannelAction(
   value: Record<string, unknown>,
   context: string,
@@ -564,8 +407,9 @@ function validateChannelExpectation(
         ["raw", "kind", "epoch", "gen", "baselineGen"],
         `${context}.${key}[${index}]`,
       );
-      const raw = requiredString(item.raw, `${context}.${key}[${index}].raw`);
-      validateEmittedRecord(raw, true, `${context}.${key}[${index}].raw`);
+      const rawContext = `${context}.${key}[${index}].raw`;
+      const raw = requiredString(item.raw, rawContext);
+      validateEmittedRecord(raw, true, false, rawContext);
       const kind = enumValue(
         item.kind,
         ["full", "delta", "non-surface"] as const,
@@ -583,10 +427,7 @@ function validateChannelExpectation(
         item.baselineGen,
         `${context}.${key}[${index}].baselineGen`,
       );
-      const derived = decodeChannelRawRecord(
-        raw,
-        `${context}.${key}[${index}].raw`,
-      );
+      const derived = decodeChannelRawRecord(raw, rawContext);
       if (
         kind !== derived.kind ||
         epoch !== derived.epoch ||
@@ -815,10 +656,10 @@ function validateEmittedRecord(
     record.includes("\r") ||
     record.slice(0, -1).includes("\n")
   ) {
-    fail(`${context}.emit: expected one LF-terminated RS-framed record`);
+    fail(`${context}: expected one LF-terminated RS-framed record`);
   }
   if (!allowsNonSurface && !record.startsWith("\u001Esurface:")) {
-    fail(`${context}.emit: expected surface record`);
+    fail(`${context}: expected surface record`);
   }
   if (record.startsWith("\u001Esurface:")) {
     const payload = record.slice("\u001Esurface:".length, -1);
@@ -826,7 +667,7 @@ function validateEmittedRecord(
       return;
     }
     const value = JSON.parse(payload) as unknown;
-    requiredObject(value, `${context}.emit.surface`);
+    requiredObject(value, `${context}.surface`);
   }
 }
 
