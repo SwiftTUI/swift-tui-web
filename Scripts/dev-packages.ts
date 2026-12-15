@@ -46,7 +46,10 @@ function sources(root: string) {
         cwd: join(root, dir),
         onlyFiles: true,
       })) {
-        if (!file.endsWith(".test.ts")) paths.push(`${dir}/${file}`);
+        if (file.endsWith(".test.ts")) continue;
+        // packages/build ignores the declarations tsc emits next to sources.
+        if (name === "build" && file.endsWith(".d.ts")) continue;
+        paths.push(`${dir}/${file}`);
       }
     }
   }

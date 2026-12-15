@@ -33,6 +33,18 @@ test("a development URL is immutable and its receipt covers sources and both arc
     pack(root, 1);
     check(root);
     expect(() => pack(root, 1)).toThrow("new number");
+    // Building the tooling package leaves declarations beside the inputs.
+    // The receipt must also work in a checkout that has never built them.
+    const build = join(root, "packages/build");
+    mkdirSync(join(build, "src/build"), { recursive: true });
+    writeFileSync(join(build, "index.d.ts"), "export {}");
+    writeFileSync(join(build, "src/build/tool.d.ts"), "export {}");
+    check(root);
+    const source = join(build, "src/build/tool.ts");
+    writeFileSync(source, "export {}");
+    expect(() => check(root)).toThrow("sources");
+    rmSync(source);
+    check(root);
     writeFileSync(join(root, "packages/web/index.ts"), "changed");
     expect(() => check(root)).toThrow("sources");
     pack(root, 2);
