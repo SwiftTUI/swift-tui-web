@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { DomCellMeasurement } from "./DomCellMetrics.ts";
-import { type DomContentBox, makeDomGeometry } from "./DomGeometry.ts";
+import type { CanvasCellMeasurement } from "./CanvasCellMetrics.ts";
+import { type CanvasContentBox, makeCanvasGeometry } from "./CanvasGeometry.ts";
 import type { HostWireScrollRegion } from "./HostWireTransport.ts";
 import {
   cellLocationForEvent,
@@ -10,14 +10,14 @@ import {
   wheelTargetCanScroll,
 } from "./PointerGeometry.ts";
 
-const baseCells: DomCellMeasurement = {
+const baseCells: CanvasCellMeasurement = {
   width: 8,
   height: 16,
   advance: 8,
   baseline: 12,
   fontSize: 14,
 };
-const baseBox: DomContentBox = {
+const baseBox: CanvasContentBox = {
   width: 32,
   height: 32,
   left: 10,
@@ -83,11 +83,11 @@ for (let id = 1; id <= 15; id++) {
         box.height = 100;
         break;
     }
-    const result = makeDomGeometry(revision, "fixture", cells, box);
+    const result = makeCanvasGeometry(revision, "fixture", cells, box);
     if ([5, 6, 9, 10, 11, 12].includes(id)) {
       expect(result).toBeUndefined();
       if (id === 11)
-        expect(makeDomGeometry(1.5, "fixture", cells, box)).toBeUndefined();
+        expect(makeCanvasGeometry(1.5, "fixture", cells, box)).toBeUndefined();
       return;
     }
     expect(result).toBeDefined();

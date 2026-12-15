@@ -18,7 +18,6 @@
   "files": [
     "dist",
     "browser.html",
-    "fonts",
     "style.css",
     "contract-profile.json"
   ],
@@ -49,7 +48,6 @@
     },
     "./style.css": "./style.css",
     "./browser.html": "./browser.html",
-    "./fonts/*": "./fonts/*",
     "./package.json": "./package.json"
   },
   "scripts": {

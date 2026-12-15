@@ -11,10 +11,6 @@ const styles: Record<string, WebHostTerminalRenderStyle> = {};
 const inputs: number[] = [];
 const controller = await createWebHostApp({
   mount,
-  renderer:
-    new URLSearchParams(location.search).get("renderer") === "dom"
-      ? "dom"
-      : "canvas",
   manifest: {
     defaultSceneId: "alpha",
     scenes: [

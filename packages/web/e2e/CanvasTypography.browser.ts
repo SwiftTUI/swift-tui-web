@@ -4,7 +4,7 @@ import type {} from "./AccessibilityActions.browser.ts";
 test("Canvas remeasures user text enlargement and spacing without losing review focus", async ({
   page,
 }) => {
-  await page.goto("/health?renderer=canvas");
+  await page.goto("/health");
   await page.addScriptTag({ url: "/accessibility-actions.js", type: "module" });
   await page.waitForFunction(() => !!window.accessibilityActions);
   await page.evaluate(() =>

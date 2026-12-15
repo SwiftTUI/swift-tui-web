@@ -1,6 +1,6 @@
 // Campaign-two W2 adversarial browser journeys (STUI-1157).
 //
-// Drives the real `WebHostSceneRuntime` and its real Canvas/DOM painters in a
+// Drives the real `WebHostSceneRuntime` and its real Canvas painter in a
 // real Chromium through a synthetic transport peer (a `BrowserWASIBridge` whose
 // stdout we write and whose stdin we read), exactly as the shipped
 // preview-readiness and paint-batching fixtures do. No compiled WASM, no
@@ -28,7 +28,6 @@ const recordPrefix = "\u001e";
 const textDecoder = new TextDecoder();
 
 interface SceneOptions {
-  renderer?: "canvas" | "dom";
   columns?: number;
   rows?: number;
   wheelMode?: WheelMode;
@@ -102,8 +101,6 @@ const scene = {
       mount,
       descriptor: { id: `w2-${scenes.length}`, title: "W2", isDefault: true },
       style: { fontFamily: "monospace", fontSize: 16 },
-      renderer: options.renderer ?? "canvas",
-      domFont: { assetBase: "/fonts/" },
       bridge,
       wheelMode: options.wheelMode,
       suspendWhenHidden: options.suspendWhenHidden,
@@ -116,7 +113,6 @@ const scene = {
     scenes.push({ runtime, bridge, mount, inputs, resizes, errors });
     await runtime.mount();
     runtime.setVisible(true);
-    await runtime.fontReady;
     return id;
   },
 
@@ -280,13 +276,6 @@ const scene = {
     return sum;
   },
 
-  domText(id: number): string {
-    const root = requireScene(id).runtime.terminalMount.querySelector(
-      ".webhost-scene__surface--dom",
-    );
-    return root?.textContent ?? "";
-  },
-
   accessibility(id: number): {
     order: string[];
     roles: Record<string, string | null>;
@@ -337,12 +326,6 @@ const scene = {
       id,
     ).runtime.terminalMount.querySelector<HTMLElement>(".webhost-scene__caret");
     return !!caret && !caret.hidden && caret.style.display !== "none";
-  },
-
-  surfaceLinkCount(id: number): number {
-    return requireScene(id).runtime.terminalMount.querySelectorAll(
-      "a[data-surface-link]",
-    ).length;
   },
 
   dispose(id: number): void {

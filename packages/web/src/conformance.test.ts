@@ -187,7 +187,7 @@ describe("host-wire conformance corpus", () => {
       {
         kind: "web-painter",
         mutationClass: "image-forget",
-        runners: ["web-canvas", "web-dom"],
+        runners: ["web-canvas"],
       },
     ) as ConformanceFixture;
 
@@ -305,7 +305,7 @@ describe("host-wire conformance integrity and schema teeth", () => {
         /runners\[0\]: unknown value/,
       ],
       [
-        withEntry({ runners: ["web-dom", "web-canvas"] }),
+        withEntry({ runners: ["web-canvas", "swift-reference"] }),
         /runners: expected duplicate-free canonical order/,
       ],
       [
@@ -702,7 +702,7 @@ function syntheticFixture(
     mutationClass: "control",
     bodySHA256,
     requiresStage: "s1",
-    runners: ["swift-reference", "web-canvas", "web-dom"],
+    runners: ["swift-reference", "web-canvas"],
     ...overrides,
   };
   return parseConformanceFixture(

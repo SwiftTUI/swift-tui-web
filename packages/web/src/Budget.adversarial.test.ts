@@ -16,7 +16,9 @@ const frame = (overrides: Partial<BudgetFrame> = {}): BudgetFrame => ({
   ...overrides,
 });
 
-for (let id = 91; id <= 110; id++) {
+for (const id of [
+  91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 109, 110,
+]) {
   test(`w1s${String(id).padStart(3, "0")} bounded frame admission contract`, () => {
     switch (id) {
       case 91:
@@ -110,26 +112,6 @@ for (let id = 91; id <= 110; id++) {
                 [0, []],
               ],
             }),
-          ),
-        ).toBe(false);
-        break;
-      case 106:
-      case 107:
-        expect(
-          fitsHostWireBudget(
-            frame({
-              paragraphs: [
-                { id: "first", rect: [0, 0, 2, 1] },
-                { id: "second", rect: [id === 106 ? 2 : 1, 0, 2, 1] },
-              ],
-            }),
-          ),
-        ).toBe(id === 106);
-        break;
-      case 108:
-        expect(
-          fitsHostWireBudget(
-            frame({ paragraphs: [{ id: "one", rect: [3, 0, 2, 1] }] }),
           ),
         ).toBe(false);
         break;

@@ -15,58 +15,55 @@ test.afterEach(async ({ page }) => {
   await page.evaluate(() => window.__w2?.disposeAll()).catch(() => {});
 });
 
-for (const renderer of ["canvas", "dom"] as const) {
-  test(`${renderer}: a resize storm settles to the measured grid and dedupes resize records (w2s00${renderer === "canvas" ? 1 : 2})`, async ({
-    page,
-  }) => {
-    const result = await page.evaluate(async (renderer) => {
-      const id = await window.__w2.create({
-        renderer,
-        mountWidth: 640,
-        mountHeight: 360,
-      });
-      for (const [w, h] of [
-        [480, 300],
-        [520, 320],
-        [600, 300],
-        [600, 300],
-        [640, 360],
-      ])
-        window.__w2.resizeMountSync(id, w, h);
-      await window.__w2.settle();
-      const metrics = window.__w2.cellMetrics(id)!;
-      window.__w2.present(id, {
-        width: metrics.columns,
-        height: metrics.rows,
-        styles: [null],
-        rows: window.__w2.helpers.fullRows(metrics.columns, metrics.rows, "W"),
-      });
-      await window.__w2.settle();
-      return {
-        metrics,
-        resizes: window.__w2.resizes(id),
-        inputs: window.__w2.inputs(id),
-      };
-    }, renderer);
-    const rect = { width: 640, height: 360 };
-    expect(result.metrics.columns).toBeGreaterThan(0);
-    // The final measured grid matches the final mount, not an intermediate storm size.
-    expect(result.metrics.columns).toBe(
-      Math.floor((rect.width - 2 * 12) / result.metrics.cellWidth),
-    );
-    // No consecutive duplicate resize records (lastSentResize dedup).
-    for (let i = 1; i < result.resizes.length; i += 1)
-      expect(result.resizes[i]).not.toEqual(result.resizes[i - 1]);
-    const errors = result.inputs.filter((r) => !r.startsWith("\u001e"));
-    expect(errors).toEqual([]);
+test(`canvas: a resize storm settles to the measured grid and dedupes resize records (w2s001)`, async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const id = await window.__w2.create({
+      mountWidth: 640,
+      mountHeight: 360,
+    });
+    for (const [w, h] of [
+      [480, 300],
+      [520, 320],
+      [600, 300],
+      [600, 300],
+      [640, 360],
+    ])
+      window.__w2.resizeMountSync(id, w, h);
+    await window.__w2.settle();
+    const metrics = window.__w2.cellMetrics(id)!;
+    window.__w2.present(id, {
+      width: metrics.columns,
+      height: metrics.rows,
+      styles: [null],
+      rows: window.__w2.helpers.fullRows(metrics.columns, metrics.rows, "W"),
+    });
+    await window.__w2.settle();
+    return {
+      metrics,
+      resizes: window.__w2.resizes(id),
+      inputs: window.__w2.inputs(id),
+    };
   });
-}
+  const rect = { width: 640, height: 360 };
+  expect(result.metrics.columns).toBeGreaterThan(0);
+  // The final measured grid matches the final mount, not an intermediate storm size.
+  expect(result.metrics.columns).toBe(
+    Math.floor((rect.width - 2 * 12) / result.metrics.cellWidth),
+  );
+  // No consecutive duplicate resize records (lastSentResize dedup).
+  for (let i = 1; i < result.resizes.length; i += 1)
+    expect(result.resizes[i]).not.toEqual(result.resizes[i - 1]);
+  const errors = result.inputs.filter((r) => !r.startsWith("\u001e"));
+  expect(errors).toEqual([]);
+});
 
 test("canvas: a sub-cell (1px) mount defers presentation without crashing and recovers (w2s003)", async ({
   page,
 }) => {
   const result = await page.evaluate(async () => {
-    const id = await window.__w2.create({ renderer: "canvas" });
+    const id = await window.__w2.create();
     window.__w2.resizeMountSync(id, 1, 1);
     await window.__w2.settle();
     const whileTiny = window.__w2.cellMetrics(id);
@@ -84,7 +81,7 @@ test("canvas: a sub-cell (1px) mount defers presentation without crashing and re
   // Oracle correction: the runtime stretches its mount, so a 1px embedding
   // mount does not collapse the measured terminal in this harness; the
   // defer-when-sub-cell path (resizeToMount early-return on an unmeasurable
-  // DomGeometryController) is not forced by outer-mount sizing. The robust
+  // terminal) is not forced by outer-mount sizing. The robust
   // contract this journey holds to: a 1px resize does not crash and the scene
   // recovers a valid grid when resized back.
   expect(result.recovered?.columns).toBeGreaterThan(0);
@@ -95,7 +92,6 @@ test("canvas: a mid-frame resize repaints the cleared backing store with the new
 }) => {
   const checksums = await page.evaluate(async () => {
     const id = await window.__w2.create({
-      renderer: "canvas",
       mountWidth: 480,
       mountHeight: 240,
     });
@@ -146,7 +142,6 @@ test("canvas: a degenerate (zero-height) resize mid-session does not corrupt the
     const errors: string[] = [];
     window.addEventListener("error", (event) => errors.push(event.message));
     const id = await window.__w2.create({
-      renderer: "canvas",
       mountWidth: 480,
       mountHeight: 240,
     });
@@ -172,36 +167,32 @@ test("canvas: a degenerate (zero-height) resize mid-session does not corrupt the
   expect(result.measurable?.columns).toBeGreaterThan(0);
 });
 
-for (const renderer of ["canvas", "dom"] as const) {
-  test(`${renderer}: an oversized mount bounds the viewport to the wire grid with a diagnostic (w2s00${renderer === "canvas" ? 6 : 7})`, async ({
-    page,
-  }) => {
-    const result = await page.evaluate(async (renderer) => {
-      const id = await window.__w2.create({
-        renderer,
-        mountWidth: 40000,
-        mountHeight: 40000,
-      });
-      await window.__w2.settle();
-      const metrics = window.__w2.cellMetrics(id)!;
-      const geometry = window.__w2.geometry(id);
-      return { metrics, bounded: geometry?.bounded };
-    }, renderer);
-    expect(result.metrics.columns).toBeLessThanOrEqual(1024);
-    expect(result.metrics.rows).toBeLessThanOrEqual(1024);
-    expect(result.metrics.columns * result.metrics.rows).toBeLessThanOrEqual(
-      65536,
-    );
-    expect(result.bounded).toBe(true);
+test(`canvas: an oversized mount bounds the viewport to the wire grid with a diagnostic (w2s006)`, async ({
+  page,
+}) => {
+  const result = await page.evaluate(async () => {
+    const id = await window.__w2.create({
+      mountWidth: 40000,
+      mountHeight: 40000,
+    });
+    await window.__w2.settle();
+    const metrics = window.__w2.cellMetrics(id)!;
+    const geometry = window.__w2.geometry(id);
+    return { metrics, bounded: geometry?.bounded };
   });
-}
+  expect(result.metrics.columns).toBeLessThanOrEqual(1024);
+  expect(result.metrics.rows).toBeLessThanOrEqual(1024);
+  expect(result.metrics.columns * result.metrics.rows).toBeLessThanOrEqual(
+    65536,
+  );
+  expect(result.bounded).toBe(true);
+});
 
 test("canvas: repeated identical resizes emit no duplicate resize record (w2s008)", async ({
   page,
 }) => {
   const resizes = await page.evaluate(async () => {
     const id = await window.__w2.create({
-      renderer: "canvas",
       mountWidth: 500,
       mountHeight: 300,
     });

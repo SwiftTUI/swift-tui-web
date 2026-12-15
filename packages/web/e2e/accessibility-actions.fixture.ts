@@ -38,14 +38,9 @@ const runtime = new WebHostSceneRuntime({
     ? (url) => records.push(`host-link:${url}`)
     : undefined,
   paintScheduling: "synchronous",
-  renderer:
-    new URLSearchParams(location.search).get("renderer") === "dom"
-      ? "dom"
-      : "canvas",
 });
 await runtime.mount();
 runtime.setVisible(true);
-await runtime.fontReady;
 await new Promise<void>((resolve) =>
   requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
 );

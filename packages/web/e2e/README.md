@@ -5,7 +5,15 @@ Every project uses the browser revision pinned by `@playwright/test` in
 `bun.lock`. Fixtures import the built public package entry points in `dist/`
 and are served with COOP/COEP headers.
 
-Run it from the repository root:
+## Running the journeys
+
+The development branch speaks wire version 4. Compiled journeys need a
+matching Swift producer. The standalone `Fixtures/BrowserApp` manifest stays
+pinned to the public HTTPS `swift-tui` tag **0.25.1** and records transitive
+versions in `Package.resolved`. On `1.0.0-dev`, run compiled checks in a
+coordination workspace that supplies the matching development framework.
+
+Run these commands from the web repository root in that workspace.
 
 ```bash
 bun install --frozen-lockfile
@@ -37,9 +45,8 @@ on failure. Build output is uploaded separately; compiler/package failures are
 distinguishable from browser/runtime failures.
 
 Playwright starts a server on a free loopback port and reads the bound URL
-from its startup message. The interactive demo defaults to `4173`. To choose a
-fixed port for either, set `SWIFTTUI_BROWSER_JOURNEY_PORT` to an integer from
-1 through 65535.
+from its startup message. To choose a fixed port, set
+`SWIFTTUI_BROWSER_JOURNEY_PORT` to an integer from 1 through 65535.
 
 To check server cleanup after building the fixture, leave another service on
 port 4173 and run `bun run test:browser:built BrowserNavigation --project chromium`.
@@ -48,12 +55,9 @@ explicitly, then terminate the Playwright process while the test is running.
 Within a few seconds the fixture's `/health` endpoint must be unreachable and
 the same command must be able to bind the port again.
 
-For an interactive page that starts automatically on navigation and reload,
-run `bun run demo:dom` (or `bun run demo:dom:built` after the packages and fixture
-are built). See the [local DOM demo instructions](../../../docs/DEVELOPMENT.md#local-dom-demo).
-`DomDemo.browser.ts` checks startup, reload, scene selection and counter input.
-The separate `/compiled-wasm.html` harness intentionally waits for a test or
-its Start button to initialize the app.
+To inspect the fixture after building, run `bun packages/web/e2e/serve.ts`.
+Open `/compiled-wasm.html` at the printed address. The page waits for the
+Start accessibility scene button or a call to `window.__compiledWasm.start`.
 
 ### macOS WebKit navigation harness
 
@@ -83,18 +87,16 @@ their configured budgets.
 
 `CompiledWasm.browser.ts` executes the two counter scenes in `Fixtures/BrowserApp`,
 which also contains animation/deep-tree probes, images, an accessibility action
-scene, richer controls and nested scrolling. The app is pinned to the public HTTPS
-`swift-tui` tag **0.20.0**, with transitive
-versions recorded in `Package.resolved`. `build-wasm-fixture.ts` calls the public
-`@swifttui/build` entry point to capture the native scene manifest and compile,
-optimize, strip and validate the WASI module. No sibling checkout or Bazel is
-required, and the generated binary stays in `.build/`.
+scene, richer controls and nested scrolling. `build-wasm-fixture.ts` calls the
+public `@swifttui/build` entry point to capture the native scene manifest and
+compile, optimize, strip and validate the WASI module. The generated binary
+stays in `.build/`.
 
 The journey uses `createWebHostApp`, `createWasmSceneRuntimeFactory` and
 `startWasmSceneWorker`. Keyboard and pointer events increment Swift `@State`;
 real stdout frames and the presented accessibility tree prove the result.
 Alpha and Beta keep independent counters through repeated controller scene
-switches. Disposal removes the host DOM and closes both browser workers, or
+switches. Disposal removes the host elements and closes both browser workers, or
 settles both actual JSPI export promises, including the hidden scene.
 
 The accessibility scene includes a **Focus Name** button that sets Swift
@@ -120,7 +122,7 @@ runtime's automatic execution-mode policy.
 
 `AccessibilityActions.browser.ts` checks typed assistive requests and value
 acknowledgements, plus actual browser bounds for nested controls and native
-inputs on both canvas and DOM surfaces. Moving or hiding a semantic parent
+inputs over the canvas. Moving or hiding a semantic parent
 preserves scene-space child bounds, and the transparent overlay leaves pointer
 hit testing on the painted surface. These checks do not observe a screen
 reader's own focus outline.
@@ -149,20 +151,18 @@ same bridge with a synthetic semantic frame. All three engines verify focus,
 activation, adjustment, native input editing, acknowledgements, rejected-value
 restoration, disabled nodes, removed listeners and update-echo suppression.
 These protocol checks do not execute Swift or listen to a screen reader.
-The public Swift fixture remains pinned to 0.20.0; action acceptance against an
-unreleased framework is coordination-owned until a released tag is adopted.
 
 ## Semantic presentation boundary
 
-| Checklist item | 0.9 browser status | Journey evidence |
+| Checklist item | Browser status | Journey evidence |
 | --- | --- | --- |
 | Reading order | Presented | Ordered `data-accessibility-id` tree |
 | Names and roles | Presented | `tablist`, `tab`, `textbox`, `status`, and `img` attributes |
 | Focus visibility | Runtime-origin only | Focused editor node and `focusIndicator` |
 | Live announcements | Presented | Polite counter announcement |
 | Hidden content | Presented | Inactive panel is absent from the ARIA tree |
-| Text cursor anchoring | DOM projected | `DomFocus.browser.ts` checks the painted caret against shared presented geometry |
-| Assistive activation, adjustment, editing, value/state, and assistive-origin focus | Supported when runtime action metadata is available | Separate adapter checks below; this presentation journey does not prove compiled-runtime or AT acceptance |
+| Text cursor anchoring | Projected from the focused node | `AccessibilityFocus.browser.ts` checks the painted caret against shared presented geometry |
+| Assistive activation, adjustment, editing, value/state, and assistive-origin focus | Supported when runtime action metadata is available | `AccessibilityActions.browser.ts` exercises the adapter with a synthetic peer |
 
 ## Animation-frame paint batching
 
@@ -190,73 +190,29 @@ It also checks adding, changing, and removing italic glyphs at measured
 monospace cell dimensions: full and partial paints produce the same pixels,
 and glyph ink stays inside its declared span.
 
-## DOM renderer acceptance
+The same fixture decodes a raw animated GIF. Repeated paints must keep the
+first red frame. `ImageTiming.browser.ts` checks that the compiled Swift
+`AnimatedImage` follows live motion preferences and suspends offscreen.
 
-`DomSurface.browser.ts` exercises live Range identity during same-row and
-other-row updates, restyles and resize; it also performs a real clipboard
-round trip into a textarea in each browser. Copy shortcuts must pass through
-the focused runtime unhandled. Linux WebKit does not dispatch keyboard copy
-for a non-editable Range even on a plain page, so that platform invokes the
-native browser copy command; all engines paste through the keyboard.
-Changed/removed selected
-text clears selection immediately. Native Alt/Option drag bypasses application
-pointer capture. The geometry cases cover wide CJK/emoji cells, long monospace
-runs, anchors and CSS zoom. SVG box/block/Braille backgrounds are decoded by the
-browser and compared with Canvas's shared geometric rules at two non-square
-cell sizes, with screenshots retained as attachments. SVG edge antialiasing has
-a bounded tolerance; copy text remains the original Unicode sequence.
+## Canvas geometry and input
 
-Browser chrome find is not controlled by Playwright's page API. Reproducible
-manual check: open the DOM fixture (load `/dom-surface.js` from `/health`), press
-Ctrl/Cmd-F, search `Select me`, and confirm the browser highlights the visible
-text once. Run `domJourney.update("same-row")` and `domJourney.update("cosmetic")`
-from the console and repeat; search `REPLACED!` after
-`domJourney.update("selected")`. This checks native browser find rather than a
-custom JavaScript search implementation. The automated selection/copy journey
-is not claimed as browser-chrome find automation.
+`BrowserBundle.browser.ts` builds the companion, loads the resulting page and
+checks that it mounts a single canvas. `CanvasGeometry.browser.ts` checks hidden
+mounts, narrow containers, CSS zoom, fractional padding, transformed pointer
+coordinates, semantic bounds and the diagnostics for unsupported transforms.
+Cancellation, lost capture and window blur must end a gesture exactly once.
 
-## DOM typography and geometry corpus
+`CanvasGeometryRevision.browser.ts` delays producer responses to exercise
+stale-frame rejection, correlated resizes, type enlargement and focus through
+continuous input. `GeometryCorpus.browser.ts` feeds Swift-generated frames
+through the WASI and WebSocket bridges. `CanvasReading.browser.ts` checks the
+compiled reading scene at 320 CSS pixels, enlarged text and custom spacing,
+including scrolling and control activation.
 
-`DomTypography.browser.ts` verifies the actual bundled WOFF2 hashes, four
-faces at 12/14/16/20/24/32 CSS px, per-face advances/baselines, Unicode lead
-allocation and wide-to-narrow replacement. `DomGeometry.browser.ts` measures
-the public runtime with Canvas contexts forbidden. It covers fractional
-padding/borders, hidden startup, standalone chrome, small flex/grid mounts,
-adverse page span styles, 200% text enlargement, CSS zoom at
-80/100/125/150/175/200/300/400%, positive axis-aligned transforms and five
-device-scale factors (1/1.25/1.5/2/3). Cell-edge oracles check columns 1 and 200
-and the first/last visible rows; input oracles use the browser-delivered client
-coordinates, which can be quantized by native event injection. Font cases
-cover shared ownership, each failed face, delayed completion, fallback pinning,
-offline reuse, unrelated document fonts and disposal during loading.
-
-These are separate from browser-chrome zoom and physical-device gestures. For
-native/manual checks, serve the fixture with `bun run packages/web/e2e/serve.ts`
-after the normal package and WASM builds, then load a local HTML page containing
-`<script type="module" src="/font-qualification.js"></script>` for font metrics.
-Its visible PASS/FAIL heading and JSON record are usable in native Safari.
-For the runtime corpus load `/dom-geometry.js`, call
-`const id = await domGeometryJourney.create(); await domGeometryJourney.ready(id)`
-and `domGeometryJourney.present(id)` in browser developer tools. Use the
-browser's own zoom controls at 80/100/200/400%, Firefox's text-only zoom and
-minimum-font settings, and compare `domGeometryJourney.state(id).geometry`
-with the mounted cells. Repeat in a scrolled parent, move between displays
-of different scales, and resize to 320/375/768 CSS px. Preserve and restore
-browser preferences. Record actual browser/OS, input steps, screenshots and
-results separately; viewport, CSS zoom and emulated DPR do not qualify these
-manual lanes. Pinch, mobile keyboard and orientation require real devices.
-
-`SWIFTTUI_DOM_PERF=1 bun run test:browser:built DomPerformance --project=chromium`
-measures the retained-cell painter on prepared 120×40 (10% and full changes)
-and 240×80 mixed-style frames. Each workload repeats five times after warmup,
-with JSON sample distributions, node counts, identity/final-frame assertions
-and a Chromium main-thread trace. These opt-in measurements are evaluated on a
-named reference machine; ordinary CI reports an explicit skip.
-Trace recording is segmented by workload/repeat and rejects buffer loss.
-Run `bun packages/web/e2e/analyze-dom-performance.ts <result-directory>` to
-derive p50/p95/max JS and main-thread pipeline CPU durations from the saved
-samples and traces. Nested events and work inside the measured JS interval
-are counted once. This does not measure GPU completion or input latency.
+Run `bun run test:browser:w2` from the repository root to exercise input,
+resizing, presentation and recovery under adverse conditions. The Chromium
+suite uses its own server and synthetic transport, so it can run without
+compiling the Swift fixture.
 
 ## Measured JSPI policy qualification
 
@@ -274,28 +230,18 @@ XPC processes can escape the descendant tree, so WebKit CPU is incomplete and
 cannot qualify a faster default. Performance
 bounds decide policy in a dated report, not a flaky pass/fail CI threshold.
 
-## Compiled DOM controls and lifecycle
+## Compiled controls and lifecycle
 
-`CompiledDomControls.browser.ts` runs identical WASM with Canvas and DOM. It
-checks actual Swift state for buttons, toggles, adjustment, text/secure input,
-paste, committed composition, a picker, disclosure, modal presentation, retained
-scenes and nested scrolling. The WASI process-launch control explicitly reports
-its unavailable native PTY capability. Secure input suites disable traces, video
-and screenshots; the fixture redacts observed editable input records.
+`CompiledControls.browser.ts` checks Swift state for buttons, toggles,
+adjustment, text and secure input, paste, committed composition, a picker,
+disclosure, modal presentation, retained scenes and nested scrolling. It checks
+that a conditional control returns in the same order on the canvas and in the
+accessibility tree, and that cancelling a real drag leaves the next drag usable.
+The WASI process-launch control reports its unavailable native PTY capability.
+Secure input suites disable traces, video and screenshots. The fixture
+redacts observed editable input records.
 
-`DomLifecycle.browser.ts` covers disposal while worker/JSPI WASM loads, worker
-failure and ordinary deployment without isolation. `DomHostInteraction.browser.ts`
-checks pointer cancellation and loss of capture; compiled framework cancellation
-acceptance additionally requires a producer that understands `cancelled`.
-
-Run the optional reference soak after building, with other benchmarks stopped:
-
-```bash
-SWIFTTUI_DOM_SOAK=1 bun run test:browser:built DomSoak --project=chromium
-```
-
-It spends thirty minutes after warmup scrolling, updating Swift state, changing
-text size and retaining scenes. Equivalent-state samples include live nodes, font
-faces, bounded painter caches and payload ownership, workers, and post-GC page
-heap. Page heap does not measure worker WASM memory. Disposal must settle within
-two seconds. The JSON attachment preserves the complete sample series.
+`WasmLifecycle.browser.ts` covers disposal during worker and JSPI startup,
+worker failures and deployment without isolation. `WasmDeployment.browser.ts`
+checks the same-origin content security policy and visible failure when a
+browser cannot load the WASM asset.

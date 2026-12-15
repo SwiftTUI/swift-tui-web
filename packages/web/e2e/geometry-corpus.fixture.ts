@@ -1,7 +1,6 @@
 import corpus from "../../../Fixtures/Transport/web-geometry-revisions.json";
 import { BrowserWASIBridge, WebSocketSceneBridge } from "../dist/index.js";
 import { CanvasSurfacePainter } from "../src/CanvasSurfacePainter.ts";
-import { DomSurfacePainter } from "../src/DomSurfacePainter.ts";
 import { HostGeometrySession } from "../src/HostGeometrySession.ts";
 import { SurfacePaintScheduler } from "../src/SurfacePaintScheduler.ts";
 import { normalizeWebHostTerminalStyle } from "../src/WebHostTerminalStyle.ts";
@@ -28,7 +27,7 @@ class CorpusSocket extends EventTarget {
   }
 }
 
-window.runGeometryCorpus = async (transport, renderer) => {
+window.runGeometryCorpus = async (transport) => {
   const socket = new CorpusSocket();
   const bridge =
     transport === "wasi"
@@ -39,27 +38,27 @@ window.runGeometryCorpus = async (transport, renderer) => {
           baseURL: location.href,
           webSocketFactory: () => socket,
         });
-  const surface = document.createElement(renderer === "dom" ? "div" : "canvas");
-  surface.style.cssText = "position:relative;width:40px;height:48px";
+  const surface = document.createElement("canvas");
+  surface.width = 40;
+  surface.height = 48;
   document.body.append(surface);
-  const painter =
-    renderer === "dom" ? new DomSurfacePainter() : new CanvasSurfacePainter();
-  if (painter instanceof DomSurfacePainter) painter.attach(surface);
-  else painter.attach(surface as HTMLCanvasElement, () => {});
+  const painter = new CanvasSurfacePainter();
+  painter.attach(surface, () => {});
   const session = new HostGeometrySession();
   const painted: number[] = [];
   const decoded: number[] = [];
-  const announcements: string[] = [];
+  let rows: string[] = [];
   const scheduler = new SurfacePaintScheduler(
     undefined,
     (request) => {
       session.didPresent(request.frame);
       painted.push(request.frame!.geometryRevision!);
-      announcements.push(
-        ...request.accessibilityAnnouncements.map((item) => item.message),
+      rows = request.frame!.rows.map((row) =>
+        row.map((cell) => cell[1]).join(""),
       );
       painter.paint(
         {
+          pixelScale: 1,
           columns: 4,
           rows: 2,
           cellWidth: 10,
@@ -110,12 +109,10 @@ window.runGeometryCorpus = async (transport, renderer) => {
   const result = {
     decoded,
     painted,
-    announcements,
-    text: renderer === "dom" ? surface.textContent : undefined,
-    rows: surface.querySelectorAll(".webhost-scene__surface-row").length,
+    rows,
   };
   scheduler.dispose();
-  painter.dispose?.();
+  painter.dispose();
   bridge.dispose();
   surface.remove();
   return result;
@@ -123,15 +120,10 @@ window.runGeometryCorpus = async (transport, renderer) => {
 
 declare global {
   interface Window {
-    runGeometryCorpus(
-      transport: "wasi" | "websocket",
-      renderer: "dom" | "canvas",
-    ): Promise<{
+    runGeometryCorpus(transport: "wasi" | "websocket"): Promise<{
       decoded: number[];
       painted: number[];
-      announcements: string[];
-      text: string | null | undefined;
-      rows: number;
+      rows: string[];
     }>;
   }
 }

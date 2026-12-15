@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { DomGlyphBackground } from "./DomGlyphBackground.ts";
 import { emitGlyphGeometry, type GlyphGeometrySink } from "./GlyphGeometry.ts";
 import { emitTextDecoration } from "./TextDecorationGeometry.ts";
 
@@ -62,29 +61,4 @@ test("adjacent blocks share exact edges at every admitted device scale", () => {
       });
     expect(result.pixels.size).toBe(20 * scale * 24 * scale);
   }
-});
-
-test("independent colored decoration layers keep text visible and escape SVG attributes", () => {
-  const backgrounds = new DomGlyphBackground();
-  const image = backgrounds.image("", "#fff", 10, 24, {
-    underline: { pattern: "curly", color: "#ff0000" },
-    strikethrough: { pattern: "double", color: "#00ff00" },
-  })!;
-  const svg = decodeURIComponent(image);
-  expect(svg).toContain('stroke="#ff0000"');
-  expect(svg).toContain('fill="#00ff00"');
-  expect(svg).toContain('y="10.5"');
-  expect(svg).toContain('y="12.5"');
-  const malicious = decodeURIComponent(
-    backgrounds.image("█", '"><script>', 10, 24)!,
-  );
-  expect(malicious).not.toContain("<script>");
-  expect(malicious).toContain('fill="none"');
-  expect(
-    decodeURIComponent(
-      backgrounds.image("█", "url(https://example.com/paint.svg)", 10, 24)!,
-    ),
-  ).not.toContain("https:");
-  for (let i = 0; i < 600; i++) backgrounds.image("█", `rgb(${i} 0 0)`, 10, 24);
-  expect(backgrounds.size).toBe(512);
 });

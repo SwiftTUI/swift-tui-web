@@ -2,14 +2,13 @@ import type { GlyphGeometrySink } from "./GlyphGeometry.ts";
 import type { HostWireLineStyle } from "./HostWireTransport.ts";
 
 /** One CSS-pixel stroke, with phase anchored to the surface's left edge.
- * Callers clip to the cell allocation. Both backends consume this geometry. */
+ * The Canvas painter clips the strokes to the cell allocation. */
 export function emitTextDecoration(
   sink: GlyphGeometrySink,
   pattern: HostWireLineStyle["pattern"],
   x: number,
   y: number,
   width: number,
-  phaseX = x,
 ): void {
   if (pattern === "double") {
     sink.fillRect(x, y - 1.5, width, 1);
@@ -18,7 +17,7 @@ export function emitTextDecoration(
   }
   if (pattern === "curly") {
     const period = 6;
-    const start = x - positiveRemainder(phaseX, period);
+    const start = x - positiveRemainder(x, period);
     sink.lineWidth = 1;
     sink.lineCap = "butt";
     sink.setLineDash([]);
@@ -43,7 +42,7 @@ export function emitTextDecoration(
     return;
   }
   const period = patternLengths.reduce((sum, value) => sum + value, 0);
-  let p = x - positiveRemainder(phaseX, period);
+  let p = x - positiveRemainder(x, period);
   while (p < x + width) {
     for (const [index, length] of patternLengths.entries()) {
       const left = Math.max(x, p),

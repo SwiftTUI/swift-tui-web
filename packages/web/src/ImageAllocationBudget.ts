@@ -1,4 +1,3 @@
-import { HOST_WIRE_MAX_RECORD_BYTES } from "./HostWireBudget.ts";
 import {
   MAX_RASTER_DIMENSION,
   MAX_RASTER_PIXELS,
@@ -10,7 +9,7 @@ export function admitsImageBytes(bytes: Uint8Array): boolean {
   return size !== undefined && admitsImageSize(...size);
 }
 
-export function admitsImageSize(width: number, height: number): boolean {
+function admitsImageSize(width: number, height: number): boolean {
   return (
     Number.isInteger(width) &&
     Number.isInteger(height) &&
@@ -20,37 +19,6 @@ export function admitsImageSize(width: number, height: number): boolean {
     height <= MAX_RASTER_DIMENSION &&
     width * height <= MAX_RASTER_PIXELS
   );
-}
-
-export function admitsImagePayload(payload: string): boolean {
-  return imagePayloadMetrics(payload) !== undefined;
-}
-
-/** Container dimensions and owned compressed/decoded byte estimates, before decode. */
-export function imagePayloadMetrics(payload: string):
-  | {
-      width: number;
-      height: number;
-      decodedBytes: number;
-      payloadBytes: number;
-    }
-  | undefined {
-  if (payload.length > HOST_WIRE_MAX_RECORD_BYTES) return undefined;
-  try {
-    const binary = atob(payload);
-    const size = imageSize(
-      Uint8Array.from(binary, (character) => character.charCodeAt(0)),
-    );
-    if (!size || !admitsImageSize(...size)) return undefined;
-    return {
-      width: size[0],
-      height: size[1],
-      decodedBytes: size[0] * size[1] * 4,
-      payloadBytes: payload.length * 2,
-    };
-  } catch {
-    return undefined;
-  }
 }
 
 function imageSize(bytes: Uint8Array): [number, number] | undefined {

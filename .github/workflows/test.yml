@@ -29,7 +29,7 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       # Stages mirror `bun run ci` (the repo gate). build:packages must run
       # before tests and build:web: the builder consumes the runtime's published
-      # entrypoints from dist/, including the renderer bundle packaging tests.
+      # entrypoints from dist/, including the browser bundle packaging tests.
       - run: bun install --frozen-lockfile
       - run: bun run build:packages
       - run: bun run test

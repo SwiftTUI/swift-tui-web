@@ -39,7 +39,6 @@ function sources(root: string) {
       "README.md",
       "LICENSE",
       "src/**/*",
-      "fonts/**/*",
     ]) {
       const files = new Bun.Glob(pattern);
       for (const file of files.scanSync({

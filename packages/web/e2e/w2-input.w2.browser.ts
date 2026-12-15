@@ -30,65 +30,57 @@ const editor: HostWireAccessibilityNode = {
   textSelection: [0, 0],
 };
 
-async function editorInput(
-  page: Page,
-  renderer: "canvas" | "dom",
-): Promise<void> {
-  await page.evaluate(
-    async ({ renderer, node }) => {
-      const id = await window.__w2.create({ renderer });
-      window.__w2.presentAccessibility(id, [node]);
-      await window.__w2.settle();
-      (window as unknown as { __w2id: number }).__w2id = id;
-    },
-    { renderer, node: editor },
-  );
+async function editorInput(page: Page): Promise<void> {
+  await page.evaluate(async (node) => {
+    const id = await window.__w2.create();
+    window.__w2.presentAccessibility(id, [node]);
+    await window.__w2.settle();
+    (window as unknown as { __w2id: number }).__w2id = id;
+  }, editor);
 }
 
-for (const renderer of ["canvas", "dom"] as const) {
-  test(`${renderer}: a composition sequence commits the final value exactly once (w2s00${renderer === "canvas" ? 9 : "10"})`, async ({
-    page,
-  }) => {
-    await editorInput(page, renderer);
-    const edits = await page.evaluate(() => {
-      const id = (window as unknown as { __w2id: number }).__w2id;
-      const input = document.querySelector<HTMLTextAreaElement>(
-        '[data-accessibility-id="editor"]',
-      )!;
-      input.focus();
-      input.dispatchEvent(
-        new CompositionEvent("compositionstart", { bubbles: true }),
-      );
-      input.value = "é";
-      input.dispatchEvent(
-        new InputEvent("input", {
-          bubbles: true,
-          isComposing: true,
-          inputType: "insertCompositionText",
-        }),
-      );
-      input.dispatchEvent(
-        new CompositionEvent("compositionend", { bubbles: true, data: "é" }),
-      );
-      input.dispatchEvent(
-        new InputEvent("input", {
-          bubbles: true,
-          inputType: "insertFromComposition",
-        }),
-      );
-      return window.__w2
-        .inputs(id)
-        .filter((r) => r.includes(":editText:") || r.includes(":setValue:"));
-    });
-    expect(edits).toHaveLength(1);
-    expect(edits[0]).toContain("%C3%A9");
+test(`canvas: a composition sequence commits the final value exactly once (w2s009)`, async ({
+  page,
+}) => {
+  await editorInput(page);
+  const edits = await page.evaluate(() => {
+    const id = (window as unknown as { __w2id: number }).__w2id;
+    const input = document.querySelector<HTMLTextAreaElement>(
+      '[data-accessibility-id="editor"]',
+    )!;
+    input.focus();
+    input.dispatchEvent(
+      new CompositionEvent("compositionstart", { bubbles: true }),
+    );
+    input.value = "é";
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        isComposing: true,
+        inputType: "insertCompositionText",
+      }),
+    );
+    input.dispatchEvent(
+      new CompositionEvent("compositionend", { bubbles: true, data: "é" }),
+    );
+    input.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "insertFromComposition",
+      }),
+    );
+    return window.__w2
+      .inputs(id)
+      .filter((r) => r.includes(":editText:") || r.includes(":setValue:"));
   });
-}
+  expect(edits).toHaveLength(1);
+  expect(edits[0]).toContain("%C3%A9");
+});
 
 test("composition survives an incoming frame without a premature commit (w2s013)", async ({
   page,
 }) => {
-  await editorInput(page, "dom");
+  await editorInput(page);
   const result = await page.evaluate((node) => {
     const id = (window as unknown as { __w2id: number }).__w2id;
     const input = document.querySelector<HTMLTextAreaElement>(
@@ -123,7 +115,7 @@ test("composition survives an incoming frame without a premature commit (w2s013)
 test("a commit uses the native field value, not the compositionend data (w2s011)", async ({
   page,
 }) => {
-  await editorInput(page, "dom");
+  await editorInput(page);
   const edits = await page.evaluate(() => {
     const id = (window as unknown as { __w2id: number }).__w2id;
     const input = document.querySelector<HTMLTextAreaElement>(
@@ -156,7 +148,7 @@ test("a commit uses the native field value, not the compositionend data (w2s011)
 test("a committed surrogate pair survives percent-encoding intact (w2s012)", async ({
   page,
 }) => {
-  await editorInput(page, "dom");
+  await editorInput(page);
   const edits = await page.evaluate(() => {
     const id = (window as unknown as { __w2id: number }).__w2id;
     const input = document.querySelector<HTMLTextAreaElement>(
@@ -184,7 +176,7 @@ test("a committed surrogate pair survives percent-encoding intact (w2s012)", asy
 test("a mid-composition actionTarget change commits one editText to the new target (w2s014 probe)", async ({
   page,
 }) => {
-  await editorInput(page, "dom");
+  await editorInput(page);
   const result = await page.evaluate((node) => {
     const id = (window as unknown as { __w2id: number }).__w2id;
     const input = document.querySelector<HTMLTextAreaElement>(
@@ -218,7 +210,7 @@ test("a precomposed single-scalar key is delivered as a character (w2s016)", asy
   page,
 }) => {
   const records = await page.evaluate(async () => {
-    const id = await window.__w2.create({ renderer: "canvas" });
+    const id = await window.__w2.create();
     window.__w2.present(id, {
       width: 4,
       height: 1,
@@ -243,7 +235,7 @@ test("a multi-code-point grapheme key is dropped at the encoder (w2s015 probe)",
   page,
 }) => {
   const count = await page.evaluate(async () => {
-    const id = await window.__w2.create({ renderer: "canvas" });
+    const id = await window.__w2.create();
     window.__w2.present(id, {
       width: 4,
       height: 1,
@@ -263,7 +255,7 @@ test("a decomposed-grapheme key is dropped at the encoder (w2s017 probe)", async
   page,
 }) => {
   const count = await page.evaluate(async () => {
-    const id = await window.__w2.create({ renderer: "canvas" });
+    const id = await window.__w2.create();
     window.__w2.present(id, {
       width: 4,
       height: 1,
@@ -282,7 +274,7 @@ test("a paste of multi-line Unicode text is delivered percent-encoded and unspli
   page,
 }) => {
   const records = await page.evaluate(async () => {
-    const id = await window.__w2.create({ renderer: "canvas" });
+    const id = await window.__w2.create();
     window.__w2.present(id, {
       width: 4,
       height: 1,
@@ -316,13 +308,11 @@ async function capturingScene(
   options: {
     wheelMode?: "capture" | "chain";
     scrollRegion?: boolean;
-    renderer?: "canvas" | "dom";
   } = {},
 ): Promise<void> {
   await page.evaluate(
-    async ({ wheelMode, scrollRegion, renderer }) => {
+    async ({ wheelMode, scrollRegion }) => {
       const id = await window.__w2.create({
-        renderer,
         wheelMode,
         mountWidth: 480,
         mountHeight: 240,
@@ -360,7 +350,6 @@ async function capturingScene(
     {
       wheelMode: options.wheelMode ?? "capture",
       scrollRegion: options.scrollRegion ?? false,
-      renderer: options.renderer ?? "canvas",
     },
   );
 }
@@ -517,12 +506,12 @@ test("sub-cell pixel wheels are consumed and accumulate to one row (wave3web-r13
   ]);
 });
 
-test("a DOM scene converts pixel wheels with its measured cell pitch (wave3web-r14)", async ({
+test("a Canvas scene converts pixel wheels with its measured cell pitch (wave3web-r14)", async ({
   page,
 }) => {
-  await capturingScene(page, { wheelMode: "capture", renderer: "dom" });
+  await capturingScene(page, { wheelMode: "capture" });
   const { cellHeight } = await presentedCells(page);
-  // 3.5 rows keeps the expectation robust to sub-pixel DOM pitch rounding.
+  // 3.5 rows keeps the expectation robust to sub-pixel pitch rounding.
   const [result] = await wheelDeltas(page, [{ deltaY: 3.5 * cellHeight }]);
   expect(result?.prevented).toBe(true);
   expect(result?.deltaY).toEqual(["3"]);
@@ -759,7 +748,7 @@ test("a canvas scene leaves Ctrl+wheel to browser zoom (w2s028)", async ({
 });
 
 // Wave 2 repair journeys for STUI-1190 (wave2web-r15, r16): synthetic wheels
-// with each modifier over a capture-mode scene of each renderer.
+// with each modifier over a capture-mode scene.
 async function modifiedWheels(
   page: Page,
   modifiers: readonly ("plain" | "ctrlKey" | "metaKey" | "shiftKey")[],
@@ -802,31 +791,18 @@ test("a canvas scene leaves Command+wheel to the browser (wave2web-r15)", async 
   expect(result.metaKey).toEqual({ prevented: false, records: [] });
 });
 
-for (const renderer of ["canvas", "dom"] as const) {
-  test(`${renderer}: plain and Shift wheels stay app input${renderer === "dom" ? " and Ctrl/Command wheels go to the browser" : ""} (wave2web-r16)`, async ({
-    page,
-  }) => {
-    await capturingScene(page, { wheelMode: "capture", renderer });
-    const result = await modifiedWheels(
-      page,
-      renderer === "dom"
-        ? ["ctrlKey", "metaKey", "plain", "shiftKey"]
-        : ["plain", "shiftKey"],
-    );
-    if (renderer === "dom") {
-      expect(result.ctrlKey).toEqual({ prevented: false, records: [] });
-      expect(result.metaKey).toEqual({ prevented: false, records: [] });
-    }
-    expect(result.plain?.prevented).toBe(true);
-    expect(result.plain?.records.map((r) => r.split(":").at(-1))).toEqual([
-      "0",
-    ]);
-    expect(result.shiftKey?.prevented).toBe(true);
-    expect(result.shiftKey?.records.map((r) => r.split(":").at(-1))).toEqual([
-      "1",
-    ]);
-  });
-}
+test(`canvas: plain and Shift wheels stay app input (wave2web-r16)`, async ({
+  page,
+}) => {
+  await capturingScene(page, { wheelMode: "capture" });
+  const result = await modifiedWheels(page, ["plain", "shiftKey"]);
+  expect(result.plain?.prevented).toBe(true);
+  expect(result.plain?.records.map((r) => r.split(":").at(-1))).toEqual(["0"]);
+  expect(result.shiftKey?.prevented).toBe(true);
+  expect(result.shiftKey?.records.map((r) => r.split(":").at(-1))).toEqual([
+    "1",
+  ]);
+});
 
 // ---- Embedded chain-mode headroom under real wheel input (STUI-1207) --------
 //
@@ -842,7 +818,6 @@ type ChainPhase = "pending" | "headroom" | "edge" | "none" | "drag" | "fits";
 async function embeddedChainScene(
   page: Page,
   phase: ChainPhase,
-  renderer: "canvas" | "dom" = "canvas",
 ): Promise<{ child: Frame; x: number; y: number }> {
   await page.goto("/scroll-chain-host");
   const handle = await page.locator("iframe").elementHandle();
@@ -853,94 +828,90 @@ async function embeddedChainScene(
   );
   await child.addScriptTag({ url: "/w2-adversarial.js", type: "module" });
   await child.waitForFunction(() => !!window.__w2);
-  const point = await child.evaluate(
-    async ({ phase, renderer }) => {
-      const id = await window.__w2.create({
-        renderer,
-        wheelMode: "chain",
-        mountWidth: 640,
-        mountHeight: 360,
-      });
-      const state = window as unknown as {
-        __w2id: number;
-        __wheels: boolean[];
-      };
-      state.__w2id = id;
-      state.__wheels = [];
-      // Bubble listener: runs after the runtime's own terminal handler, so it
-      // records whether the runtime claimed the wheel.
-      window.addEventListener(
-        "wheel",
-        (event) => state.__wheels.push(event.defaultPrevented),
-        { passive: true },
-      );
-      const terminal = document.querySelector<HTMLElement>(
-        ".webhost-scene__terminal",
-      );
-      if (!terminal) throw new Error("no W2 terminal");
-      const region = (columns: number, rows: number) =>
-        phase === "drag"
-          ? {
-              dragRegions: [[0, 0, 3, rows]] as [
-                number,
-                number,
-                number,
-                number,
-              ][],
-            }
-          : phase === "none"
-            ? {}
-            : {
-                scrollRegions: [
-                  {
-                    id: "browser-scroll-chain-fixture",
-                    rect: [0, 0, columns, rows] as [
-                      number,
-                      number,
-                      number,
-                      number,
-                    ],
-                    offset: [0, phase === "edge" ? 20 : 0] as [number, number],
-                    content: [columns, phase === "fits" ? rows : rows + 20] as [
-                      number,
-                      number,
-                    ],
-                  },
-                ],
-              };
-      // Revision-zero acknowledgement at the producer's launch grid, carrying
-      // the region exactly as the counter spec's JSON.parse patch does.
+  const point = await child.evaluate(async (phase) => {
+    const id = await window.__w2.create({
+      wheelMode: "chain",
+      mountWidth: 640,
+      mountHeight: 360,
+    });
+    const state = window as unknown as {
+      __w2id: number;
+      __wheels: boolean[];
+    };
+    state.__w2id = id;
+    state.__wheels = [];
+    // Bubble listener: runs after the runtime's own terminal handler, so it
+    // records whether the runtime claimed the wheel.
+    window.addEventListener(
+      "wheel",
+      (event) => state.__wheels.push(event.defaultPrevented),
+      { passive: true },
+    );
+    const terminal = document.querySelector<HTMLElement>(
+      ".webhost-scene__terminal",
+    );
+    if (!terminal) throw new Error("no W2 terminal");
+    const region = (columns: number, rows: number) =>
+      phase === "drag"
+        ? {
+            dragRegions: [[0, 0, 3, rows]] as [
+              number,
+              number,
+              number,
+              number,
+            ][],
+          }
+        : phase === "none"
+          ? {}
+          : {
+              scrollRegions: [
+                {
+                  id: "browser-scroll-chain-fixture",
+                  rect: [0, 0, columns, rows] as [
+                    number,
+                    number,
+                    number,
+                    number,
+                  ],
+                  offset: [0, phase === "edge" ? 20 : 0] as [number, number],
+                  content: [columns, phase === "fits" ? rows : rows + 20] as [
+                    number,
+                    number,
+                  ],
+                },
+              ],
+            };
+    // Revision-zero acknowledgement at the producer's launch grid, carrying
+    // the region exactly as the counter spec's JSON.parse patch does.
+    window.__w2.present(id, {
+      geometryRevision: 0,
+      width: 40,
+      height: 12,
+      rows: window.__w2.helpers.fullRows(40, 12, "W"),
+      ...region(40, 12),
+    });
+    if (!terminal.hasAttribute("data-geometry-pending"))
+      throw new Error("the acknowledgement did not start a geometry request");
+    if (phase !== "pending") {
+      const request = window.__w2
+        .inputs(id)
+        .filter((record) => record.startsWith("\u001egeometry:"))
+        .at(-1);
+      if (!request) throw new Error("no geometry request was sent");
+      const [, revision = 0, columns = 1, rows = 1] = request
+        .split(":")
+        .map(Number);
       window.__w2.present(id, {
-        geometryRevision: 0,
-        width: 40,
-        height: 12,
-        rows: window.__w2.helpers.fullRows(40, 12, "W"),
-        ...region(40, 12),
+        geometryRevision: revision,
+        width: columns,
+        height: rows,
+        rows: window.__w2.helpers.fullRows(columns, rows, "W"),
+        ...region(columns, rows),
       });
-      if (!terminal.hasAttribute("data-geometry-pending"))
-        throw new Error("the acknowledgement did not start a geometry request");
-      if (phase !== "pending") {
-        const request = window.__w2
-          .inputs(id)
-          .filter((record) => record.startsWith("\u001egeometry:"))
-          .at(-1);
-        if (!request) throw new Error("no geometry request was sent");
-        const [, revision = 0, columns = 1, rows = 1] = request
-          .split(":")
-          .map(Number);
-        window.__w2.present(id, {
-          geometryRevision: revision,
-          width: columns,
-          height: rows,
-          rows: window.__w2.helpers.fullRows(columns, rows, "W"),
-          ...region(columns, rows),
-        });
-      }
-      const rect = terminal.getBoundingClientRect();
-      return { x: rect.left + 10, y: rect.top + 10 };
-    },
-    { phase, renderer },
-  );
+    }
+    const rect = terminal.getBoundingClientRect();
+    return { x: rect.left + 10, y: rect.top + 10 };
+  }, phase);
   if (phase !== "pending")
     // Producer-owned presentation signal: the runtime painted the requested
     // geometry and cleared its geometry wait (WebHostSceneRuntime.paint).
@@ -1023,28 +994,23 @@ for (const phase of ["edge", "none"] as const) {
 
 // ---- Wave-2 regression hunt, part CB (STUI-1165) ---------------------------
 //
-// Neighbours of the STUI-1190 renderer-independent Ctrl/Command+wheel bypass.
+// Neighbours of the STUI-1190 Ctrl/Command+wheel bypass.
 // The coordination root's wave-2 hunt evidence owns the case descriptions
 // (w2cb007, w2cb008).
 
-for (const renderer of ["canvas", "dom"] as const) {
-  test(`w2cb007 ${renderer}: Ctrl/Command+wheel over chain headroom stays with the browser`, async ({
-    page,
-  }) => {
-    await capturingScene(page, {
-      wheelMode: "chain",
-      scrollRegion: true,
-      renderer,
-    });
-    const result = await modifiedWheels(page, ["ctrlKey", "metaKey", "plain"]);
-    expect(result.ctrlKey).toEqual({ prevented: false, records: [] });
-    expect(result.metaKey).toEqual({ prevented: false, records: [] });
-    expect(result.plain?.prevented).toBe(true);
-    expect(result.plain?.records.map((r) => r.split(":").at(-1))).toEqual([
-      "0",
-    ]);
+test(`w2cb007 canvas: Ctrl/Command+wheel over chain headroom stays with the browser`, async ({
+  page,
+}) => {
+  await capturingScene(page, {
+    wheelMode: "chain",
+    scrollRegion: true,
   });
-}
+  const result = await modifiedWheels(page, ["ctrlKey", "metaKey", "plain"]);
+  expect(result.ctrlKey).toEqual({ prevented: false, records: [] });
+  expect(result.metaKey).toEqual({ prevented: false, records: [] });
+  expect(result.plain?.prevented).toBe(true);
+  expect(result.plain?.records.map((r) => r.split(":").at(-1))).toEqual(["0"]);
+});
 
 test("w2cb008 a real Control-held wheel over presented chain headroom stays with the browser", async ({
   page,
@@ -1082,15 +1048,15 @@ test("w2cb008 a real Control-held wheel over presented chain headroom stays with
 });
 
 // Wave-3 regression hunt, part CB (STUI-1167): a neighbour of the STUI-1191
-// sub-cell carry on the DOM renderer. The coordination root's wave-3 hunt
+// sub-cell wheel carry. The coordination root's wave-3 hunt
 // evidence owns the case description (w3cb006). It was a finding, repaired in
 // wave 4 (STUI-1276).
-test("w3cb006 a Ctrl+wheel reversal on a DOM scene drops the carried travel (STUI-1276)", async ({
+test("w3cb006 a Ctrl+wheel reversal on a Canvas scene drops the carried travel (STUI-1276)", async ({
   page,
 }) => {
-  await capturingScene(page, { wheelMode: "capture", renderer: "dom" });
+  await capturingScene(page, { wheelMode: "capture" });
   const { cellHeight } = await presentedCells(page);
-  // 0.6 of a row keeps the outcome independent of sub-pixel DOM pitch
+  // 0.6 of a row keeps the outcome independent of sub-pixel pitch
   // rounding: two carried wheels make 1.2 rows, one alone 0.6.
   const results = await page.evaluate((travel) => {
     const id = (window as unknown as { __w2id: number }).__w2id;
@@ -1133,63 +1099,53 @@ test("w3cb006 a Ctrl+wheel reversal on a DOM scene drops the carried travel (STU
 
 test.describe("embedded touch panning", () => {
   test.use({ hasTouch: true });
-  for (const renderer of ["canvas", "dom"] as const) {
-    for (const scenario of [
-      "headroom",
-      "edge",
-      "fits",
-      "drag",
-      "outside",
-    ] as const) {
-      test(`${renderer} ${scenario} routes a real touch pan`, async ({
+  for (const scenario of [
+    "headroom",
+    "edge",
+    "fits",
+    "drag",
+    "outside",
+  ] as const) {
+    test(`canvas ${scenario} routes a real touch pan`, async ({
+      page,
+      context,
+    }) => {
+      const scene = await embeddedChainScene(
         page,
-        context,
-      }) => {
-        const scene = await embeddedChainScene(
-          page,
-          scenario === "outside" ? "drag" : scenario,
-          renderer,
-        );
-        const x = scenario === "outside" ? scene.x + 90 : scene.x;
-        const y = scene.y + 100;
-        const touch = await context.newCDPSession(page);
-        await touch.send("Input.dispatchTouchEvent", {
-          type: "touchStart",
-          touchPoints: [{ x, y }],
-        });
-        for (const travel of [10, 24, 45, 70]) {
-          await touch.send("Input.dispatchTouchEvent", {
-            type: "touchMove",
-            touchPoints: [{ x, y: y - travel }],
-          });
-        }
-        await touch.send("Input.dispatchTouchEvent", {
-          type: "touchEnd",
-          touchPoints: [],
-        });
-        const records = await scene.child.evaluate(() => {
-          const id = (window as unknown as { __w2id: number }).__w2id;
-          return window.__w2.mouseInputs(id);
-        });
-        if (scenario === "headroom" || scenario === "drag") {
-          expect(records.some((r) => r.includes(":dragged:"))).toBe(true);
-          expect(records.some((r) => r.includes(":up:"))).toBe(true);
-          expect(await outerScrollAfterFrames(page)).toBe(0);
-        } else {
-          await expect
-            .poll(() => page.evaluate(() => window.scrollY))
-            .toBeGreaterThan(0);
-          // Selectable DOM text can keep the press native from the beginning.
-          // Every press that reached Swift must end in cancellation.
-          if (
-            renderer === "canvas" ||
-            records.some((r) => r.includes(":down:"))
-          ) {
-            expect(records.some((r) => r.includes(":cancelled:"))).toBe(true);
-          }
-          expect(records.some((r) => r.includes(":up:"))).toBe(false);
-        }
+        scenario === "outside" ? "drag" : scenario,
+      );
+      const x = scenario === "outside" ? scene.x + 90 : scene.x;
+      const y = scene.y + 100;
+      const touch = await context.newCDPSession(page);
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
       });
-    }
+      for (const travel of [10, 24, 45, 70]) {
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [{ x, y: y - travel }],
+        });
+      }
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+      const records = await scene.child.evaluate(() => {
+        const id = (window as unknown as { __w2id: number }).__w2id;
+        return window.__w2.mouseInputs(id);
+      });
+      if (scenario === "headroom" || scenario === "drag") {
+        expect(records.some((r) => r.includes(":dragged:"))).toBe(true);
+        expect(records.some((r) => r.includes(":up:"))).toBe(true);
+        expect(await outerScrollAfterFrames(page)).toBe(0);
+      } else {
+        await expect
+          .poll(() => page.evaluate(() => window.scrollY))
+          .toBeGreaterThan(0);
+        expect(records.some((r) => r.includes(":cancelled:"))).toBe(true);
+        expect(records.some((r) => r.includes(":up:"))).toBe(false);
+      }
+    });
   }
 });

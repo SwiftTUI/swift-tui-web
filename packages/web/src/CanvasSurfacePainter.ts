@@ -4,7 +4,7 @@ import { emitTextDecoration } from "./TextDecorationGeometry.ts";
 
 export { fontForStyle } from "./SurfaceTypography.ts";
 
-import { canRenderBoxDrawing, drawBoxDrawing } from "./BoxDrawingRenderer.ts";
+import { canRenderGeometricGlyph, emitGlyphGeometry } from "./GlyphGeometry.ts";
 import {
   type HostWireDamage,
   type HostWireFrame,
@@ -23,19 +23,8 @@ import {
   resolvedSurfaceBackground,
   resolvedSurfaceForeground,
   type SurfaceMetrics,
-  type WebHostSurfacePainter,
 } from "./SurfaceRenderer.ts";
-import {
-  type ResolvedWebHostTerminalStyle,
-  webTUITerminalBackgroundColor,
-} from "./WebHostTerminalStyle.ts";
-
-/**
- * A read-only snapshot of the cell grid geometry and active style the painter
- * needs for a single paint pass — see {@link SurfaceMetrics}, shared with the
- * DOM painter. The alias keeps this painter's original public name stable.
- */
-export type CanvasSurfaceMetrics = SurfaceMetrics;
+import { webTUITerminalBackgroundColor } from "./WebHostTerminalStyle.ts";
 
 interface CachedWebHostImage {
   image?: CanvasImageSource;
@@ -100,11 +89,11 @@ interface DirtyRegion {
  * painting. The painter caches decoded images and asks the host to repaint once
  * an image finishes decoding (via the `requestRedraw` callback).
  *
- * Geometry and style are supplied per paint via {@link CanvasSurfaceMetrics};
+ * Geometry and style are supplied per paint via {@link SurfaceMetrics};
  * the painter holds only the canvas handle, the image cache, and the redraw
  * callback as durable state.
  */
-export class CanvasSurfacePainter implements WebHostSurfacePainter {
+export class CanvasSurfacePainter {
   private readonly imageCache = new Map<string, CachedWebHostImage>();
   private readonly unresolvedImageIds = new Set<string>();
   private unresolvedImagePayloadCharacters = 0;
@@ -170,7 +159,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
   }
 
   paint(
-    metrics: CanvasSurfaceMetrics,
+    metrics: SurfaceMetrics,
     frame: HostWireFrame | undefined,
     damage?: HostWireDamage,
     recoveredImagePayloadIds: readonly string[] = [],
@@ -290,7 +279,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
   private drawRows(
     context: CanvasRenderingContext2D,
     frame: HostWireFrame,
-    metrics: CanvasSurfaceMetrics,
+    metrics: SurfaceMetrics,
     dirtyRegion?: DirtyRegion,
   ): void {
     if (dirtyRegion) {
@@ -310,7 +299,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
   private drawRow(
     context: CanvasRenderingContext2D,
     frame: HostWireFrame,
-    metrics: CanvasSurfaceMetrics,
+    metrics: SurfaceMetrics,
     row: HostWireFrame["rows"][number],
     y: number,
     ranges?: DirtyRowRanges,
@@ -328,7 +317,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
   private drawImages(
     context: CanvasRenderingContext2D,
     images: HostWireImage[],
-    metrics: CanvasSurfaceMetrics,
+    metrics: SurfaceMetrics,
     dirtyRegion: DirtyRegion | undefined,
     recoveredPayloadIds: Set<string>,
   ): void {
@@ -366,7 +355,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
   private drawImage(
     context: CanvasRenderingContext2D,
     image: HostWireImage,
-    metrics: CanvasSurfaceMetrics,
+    metrics: SurfaceMetrics,
     dirtyRegion: DirtyRegion | undefined,
     missingPayloadIds: Set<string>,
     recoveredPayloadIds: Set<string>,
@@ -662,7 +651,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
 
   private drawCell(
     context: CanvasRenderingContext2D,
-    metrics: CanvasSurfaceMetrics,
+    metrics: SurfaceMetrics,
     x: number,
     y: number,
     text: string,
@@ -705,8 +694,8 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
           context.fillStyle = foreground;
           context.strokeStyle = foreground;
           if (
-            !canRenderBoxDrawing(text) ||
-            !drawBoxDrawing(context, text, {
+            !canRenderGeometricGlyph(text) ||
+            !emitGlyphGeometry(context, text, {
               x: rectX,
               y: rectY,
               width,
@@ -753,7 +742,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
   private dirtyRegionForDamage(
     damage: HostWireDamage | undefined,
     frame: HostWireFrame,
-    metrics: CanvasSurfaceMetrics,
+    metrics: SurfaceMetrics,
   ): DirtyRegion | undefined {
     if (
       !damage ||
@@ -802,7 +791,7 @@ export class CanvasSurfacePainter implements WebHostSurfacePainter {
 
   private drawTextLine(
     context: CanvasRenderingContext2D,
-    metrics: CanvasSurfaceMetrics,
+    metrics: SurfaceMetrics,
     x: number,
     y: number,
     width: number,
@@ -883,7 +872,7 @@ function isPaintableHostWireImage(image: HostWireImage): boolean {
 }
 
 function cellRect(
-  metrics: CanvasSurfaceMetrics,
+  metrics: SurfaceMetrics,
   x: number,
   y: number,
   span: number,

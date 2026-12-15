@@ -7,7 +7,6 @@ export type NormalizedFocusSemantics =
 export type NormalizedAccessibilityPoliteness = "off" | "polite" | "assertive";
 
 export type NormalizedHostWireImageFormat = "png" | "jpeg" | "gif";
-export type NormalizedHostWireScalingMode = "stretch" | "fit" | "fill";
 
 export function normalizeSemantics(value: string): NormalizedFocusSemantics {
   switch (value) {
@@ -44,19 +43,6 @@ export function normalizeLiveRegion(
       return value;
     default:
       return undefined;
-  }
-}
-
-export function normalizeScalingMode(
-  value: string,
-): NormalizedHostWireScalingMode {
-  switch (value) {
-    case "stretch":
-    case "fit":
-    case "fill":
-      return value;
-    default:
-      return "fit";
   }
 }
 

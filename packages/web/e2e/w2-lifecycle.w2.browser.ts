@@ -26,7 +26,6 @@ test("a frame burst within one animation frame coalesces to a single paint (w2s0
 }) => {
   const stats = await page.evaluate(async () => {
     const id = await window.__w2.create({
-      renderer: "canvas",
       mountWidth: 480,
       mountHeight: 240,
     });
@@ -59,7 +58,7 @@ test("exceeding the pending-announcement bound stops the session visibly (w2s030
   page,
 }) => {
   const limited = await page.evaluate(async () => {
-    const id = await window.__w2.create({ renderer: "canvas" });
+    const id = await window.__w2.create();
     await window.__w2.settle();
     window.__w2.present(id, {
       width: 4,
@@ -83,7 +82,6 @@ test("the newest frame shows after a hidden interval, without stale pixels (w2s0
 }) => {
   const pixels = await page.evaluate(async () => {
     const id = await window.__w2.create({
-      renderer: "canvas",
       mountWidth: 480,
       mountHeight: 240,
     });
@@ -114,11 +112,11 @@ test("the newest frame shows after a hidden interval, without stale pixels (w2s0
   expect(pixels.b[1]).toBeGreaterThan(pixels.b[0]); // green dominant after resume
 });
 
-test("losing terminal focus hides the DOM focus layer (w2s032)", async ({
+test("losing terminal focus hides the focus layer (w2s032)", async ({
   page,
 }) => {
   const hidden = await page.evaluate(async () => {
-    const id = await window.__w2.create({ renderer: "dom" });
+    const id = await window.__w2.create();
     window.__w2.presentAccessibility(id, [
       {
         id: "field",
@@ -156,7 +154,6 @@ test("scene re-show repaints the retained frame without errors (w2s033)", async 
 }) => {
   const result = await page.evaluate(async () => {
     const id = await window.__w2.create({
-      renderer: "canvas",
       mountWidth: 480,
       mountHeight: 240,
     });
@@ -188,7 +185,7 @@ test("repeated visibility toggles neither crash nor emit input (w2s034)", async 
   const result = await page.evaluate(async () => {
     const errors: string[] = [];
     window.addEventListener("error", (event) => errors.push(event.message));
-    const id = await window.__w2.create({ renderer: "canvas" });
+    const id = await window.__w2.create();
     await window.__w2.settle();
     const before = window.__w2.inputs(id).length;
     for (let i = 0; i < 6; i += 1) {
@@ -210,7 +207,7 @@ test("visibility changes do not steal focus from another element (w2s035)", asyn
     external.id = "external";
     document.body.append(external);
     external.focus();
-    const id = await window.__w2.create({ renderer: "canvas" });
+    const id = await window.__w2.create();
     window.__w2.setDocumentVisible(id, false);
     window.__w2.setVisible(id, true);
     window.__w2.setDocumentVisible(id, true);
@@ -352,24 +349,38 @@ test("disconnected input past its bound stops the session (w2s042)", async ({
   );
 });
 
-test("a dropped oversized message preserves the retained baseline (w2s043)", async ({
+test("an oversized message requires a fresh keyframe before deltas resume (w2s043)", async ({
   page,
 }) => {
-  const surfaces = await page.evaluate(async () => {
-    const id = window.__w2socket.create();
-    window.__w2socket.openLatest(id);
-    window.__w2socket.message(id, window.__w2socket.surfaceFrame(1, 1, "AB"));
-    await window.__w2socket.drainMicrotasks();
-    window.__w2socket.message(id, "a".repeat(8 * 1024 * 1024 + 512 * 1024));
-    await window.__w2socket.drainMicrotasks();
-    window.__w2socket.message(id, window.__w2socket.deltaFrame(1, 2, 1, "CD"));
-    await window.__w2socket.drainMicrotasks();
-    return window.__w2socket.records(id).filter((r) => r.type === "surface")
-      .length;
+  const result = await page.evaluate(async () => {
+    const socket = window.__w2socket;
+    const id = socket.create();
+    socket.openLatest(id);
+    const deliver = async (message: string) => {
+      socket.message(id, message);
+      await socket.drainMicrotasks();
+    };
+    await deliver(socket.surfaceFrame(1, 1, "AB"));
+    await deliver("a".repeat(8 * 1024 * 1024 + 1));
+    const requests = () =>
+      socket.sentByLatest(id).filter((r) => r.startsWith("\u001eresync:"));
+    const afterDrop = requests();
+    // A delta that still names the last frame cannot repair a rejected message.
+    await deliver(socket.deltaFrame(1, 2, 1, "CD"));
+    await deliver(socket.surfaceFrame(1, 3, "EF"));
+    await deliver(socket.deltaFrame(1, 4, 3, "GH"));
+    const frames = socket
+      .records(id)
+      .flatMap((r) =>
+        r.type === "surface"
+          ? r.frame.rows.map((row) => row.map((cell) => cell[1]).join(""))
+          : [],
+      );
+    return { afterDrop, requests: requests(), frames };
   });
-  // The full baseline survives the dropped oversized message, so the following
-  // delta that names it still materializes.
-  expect(surfaces).toBe(2);
+  expect(result.afterDrop).toEqual(['\u001eresync:{"scope":"keyframe"}\n']);
+  expect(result.requests).toEqual(result.afterDrop);
+  expect(result.frames).toEqual(["AB", "EF", "GH"]);
 });
 
 // Wave 4 repair scenarios for STUI-1259 (w4web-a01 to a04, a06). Real 0.19.5
@@ -404,7 +415,6 @@ test("duplicate accessibility siblings from real frames keep their own elements 
   const result = await page.evaluate(
     async (steps) => {
       const id = await window.__w2.create({
-        renderer: "canvas",
         columns: 30,
         rows: 8,
         synchronizeAccessibilityFocus: true,
@@ -471,7 +481,6 @@ test("duplicate static text siblings from a real frame keep two reading elements
   if (!frame) throw new Error("missing recorded frame text: initial");
   const result = await page.evaluate(async (frame) => {
     const id = await window.__w2.create({
-      renderer: "canvas",
       columns: 30,
       rows: 8,
     });

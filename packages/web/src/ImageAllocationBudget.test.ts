@@ -1,8 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  admitsImageBytes,
-  admitsImagePayload,
-} from "./ImageAllocationBudget.ts";
+import { admitsImageBytes } from "./ImageAllocationBudget.ts";
 
 test("PNG dimensions are checked before compressed bitmap decode", () => {
   const bytes = Uint8Array.from(
@@ -34,6 +31,4 @@ test("GIF and JPEG dimensions and truncated headers stay bounded", () => {
   for (let count = 0; count < jpeg.length; count++) {
     expect(admitsImageBytes(jpeg.subarray(0, count))).toBe(false);
   }
-  expect(admitsImagePayload("QUJD")).toBe(false);
-  expect(admitsImagePayload("%%%not-base64")).toBe(false);
 });

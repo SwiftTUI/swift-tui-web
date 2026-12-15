@@ -6,8 +6,8 @@ file concise. [`README.md`](README.md) is the full reference.
 ## What this package is
 
 This package contains the **browser runtime** for SwiftTUI apps. It owns the
-browser-safe runtime APIs. These APIs load scene manifests, render canvas and
-DOM surfaces, mount ARIA content, and bridge WebSocket and WASI scenes. Keep
+browser-safe runtime APIs. These APIs load scene manifests, render Canvas
+surfaces, mount ARIA content, and bridge WebSocket and WASI scenes. Keep
 build and packaging tools in the sibling [`@swifttui/build`](../build) package.
 
 It is in the repository Bun workspace (`packages/web` in `swift-tui-web`). Run

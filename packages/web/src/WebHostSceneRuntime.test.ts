@@ -2530,8 +2530,7 @@ test("default wheel mode is chain: page scrolls with no scrollable region", asyn
 });
 
 // Wave 2 repair scenarios for STUI-1190. Browsers deliver a trackpad pinch as a
-// Ctrl+wheel; README "Ctrl/Command+wheel is left for browser zoom" holds for
-// the default Canvas renderer as well as DOM. These fake-DOM runtimes use Canvas.
+// Ctrl+wheel. Canvas leaves Ctrl/Command+wheel for browser zoom.
 test.each([
   ["Ctrl+wheel in capture mode (wave2web-r08)", "capture", { ctrlKey: true }],
   [
@@ -5055,91 +5054,7 @@ test("suspendWhenHidden: false keeps hidden scenes running", () => {
   }
 });
 
-test("dom renderer mounts a DOM surface and renders decoded frames as text elements", async () => {
-  const dom = installFakeDOM();
-  try {
-    const bridge = new BrowserWASIBridge({
-      sceneId: "main",
-      columns: 4,
-      rows: 2,
-    });
-    const mount = new FakeElement("div");
-    const runtime = new WebHostSceneRuntime({
-      mount: mount as unknown as HTMLElement,
-      descriptor: { id: "main", title: "Main", isDefault: true },
-      style: {
-        fontSize: 20,
-        fontFamily: "Test Mono",
-        theme: {
-          foreground: "#eeeeee",
-          background: "#101820",
-        },
-      },
-      bridge,
-      onInput: () => {},
-      renderer: "dom",
-    });
-
-    await runtime.mount();
-    await runtime.fontReady;
-
-    const terminalMount = runtime.terminalMount as unknown as FakeElement;
-    const surface = terminalMount.children[0]!;
-    expect(surface.tagName).toBe("DIV");
-    expect(surface.className).toBe(
-      "webhost-scene__surface webhost-scene__surface--dom",
-    );
-    expect(surface.getAttribute("aria-hidden")).toBe("true");
-
-    bridge.stdout.write(encoder.encode(transportFixture("host-wire-styled")));
-
-    // Frame is 4x2 at cellWidth 10 and cellHeight 27 from the CSS-probe fake.
-    expect(surface.style.width).toBe("40px");
-    expect(surface.style.height).toBe("54px");
-    expect(surface.style.lineHeight).toBe("27px");
-
-    const rowsLayer = surface.children[0]!;
-    expect(rowsLayer.className).toBe("webhost-scene__surface-rows");
-    expect(rowsLayer.children).toHaveLength(2);
-    expect(rowsLayer.children[1]!.style.top).toBe("27px");
-
-    // Cell [0,"A",1,1]: em 19 = bold + italic + reverse video, dashed
-    // underline + dotted strikethrough, opacity 0.75.
-    const styled = rowsLayer.children[0]!.children[0]!;
-    expect(styled.textContent).toBe("A");
-    expect(styled.style.color).toBe("#000000FF");
-    const graphic = surface.children[2]!.children[0]!;
-    expect(graphic.style.backgroundColor).toBe("#E05757FF");
-    expect(styled.style.fontWeight).toBe("700");
-    expect(styled.style.fontStyle).toBe("italic");
-    expect(styled.style.textDecorationLine).toBe("none");
-    expect(decodeURIComponent(graphic.style.backgroundImage ?? "")).toContain(
-      "#EBB33CFF",
-    );
-    expect(decodeURIComponent(graphic.style.backgroundImage ?? "")).toContain(
-      "#E05757FF",
-    );
-    expect(styled.style.opacity).toBe("0.75");
-
-    // Cell [1,"界",2,2]: double-width run occupies two cells.
-    const wide = rowsLayer.children[0]!.children[1]!;
-    expect(wide.textContent).toBe("界");
-    expect(wide.getAttribute("data-column")).toBe("1");
-    expect(wide.getAttribute("data-span")).toBe("2");
-
-    // Cell [2,"B",1,0]: null style falls back to the theme foreground; the
-    // trailing blank cell [3," ",1,0] remains selectable.
-    const row1 = rowsLayer.children[1]!;
-    const plain = row1.children.find((child) => child.textContent === "B")!;
-    expect(plain.textContent).toBe("B");
-    expect(plain.style.color).toBe("#eeeeee");
-    expect(row1.children.map((child) => child.textContent)).toContain(" ");
-  } finally {
-    dom.restore();
-  }
-});
-
-test("runtime forwards observable DOM image misses through the optional bridge seam", async () => {
+test("runtime forwards observable Canvas image misses through the optional bridge seam", async () => {
   const dom = installFakeDOM();
   try {
     const misses: string[][] = [];
@@ -5162,10 +5077,8 @@ test("runtime forwards observable DOM image misses through the optional bridge s
       style: {},
       bridge,
       onInput: () => {},
-      renderer: "dom",
     });
     await runtime.mount();
-    await runtime.fontReady;
 
     sink?.presentSurface({
       version: 4,
@@ -5192,84 +5105,9 @@ test("runtime forwards observable DOM image misses through the optional bridge s
   }
 });
 
-test("dom renderer selects plain text while Alt-drag on controls stays app input", async () => {
+test("Canvas forwards Alt-drag input to the app", async () => {
   const dom = installFakeDOM();
   try {
-    const inputs: Uint8Array[] = [];
-    const mount = new FakeElement("div");
-    const bridge = new BrowserWASIBridge({ sceneId: "main" });
-    const runtime = new WebHostSceneRuntime({
-      mount: mount as unknown as HTMLElement,
-      descriptor: { id: "main", title: "Main", isDefault: true },
-      style: {},
-      onInput: (chunk) => inputs.push(chunk),
-      renderer: "dom",
-      bridge,
-    });
-    await runtime.mount();
-    await runtime.fontReady;
-    bridge.stdout.write(
-      encoder.encode(
-        surfaceRecord({
-          version: 4,
-          width: 4,
-          height: 2,
-          styles: [null],
-          rows: [[[0, "Text", 4, 0]], []],
-          accessibilityTree: [
-            { id: "button", role: "button", rect: [1, 0, 1, 1] },
-          ],
-        }),
-      ),
-    );
-
-    let prevented = 0;
-    runtime.terminalMount.dispatch(
-      "pointerdown",
-      pointerEvent({
-        button: 0,
-        buttons: 1,
-        clientX: 62.5,
-        clientY: 10,
-        preventDefault: () => {
-          prevented += 1;
-        },
-      }),
-    );
-    runtime.terminalMount.dispatch(
-      "pointermove",
-      pointerEvent({
-        buttons: 1,
-        clientX: 40,
-        clientY: 10,
-      }),
-    );
-    runtime.terminalMount.dispatch(
-      "pointerup",
-      pointerEvent({
-        button: 0,
-        clientX: 40,
-        clientY: 10,
-      }),
-    );
-    expect(inputs).toHaveLength(0);
-    expect(prevented).toBe(0);
-
-    // Alt no longer makes a control label selectable.
-    runtime.terminalMount.dispatch(
-      "pointerdown",
-      pointerEvent({
-        button: 0,
-        buttons: 1,
-        clientX: 37.5,
-        altKey: true,
-        clientY: 10,
-      }),
-    );
-    expect(inputs.length).toBeGreaterThan(0);
-
-    // The canvas renderer has no text nodes to select — Alt-drag still
-    // belongs to the app there.
     const canvasInputs: Uint8Array[] = [];
     const canvasMount = new FakeElement("div");
     const canvasRuntime = new WebHostSceneRuntime({

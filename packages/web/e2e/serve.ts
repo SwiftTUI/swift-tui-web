@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import fontManifest from "../fonts/manifest.json" with { type: "json" };
 
 import {
   browserFixtureCSP,
@@ -8,15 +7,9 @@ import {
 } from "./journey-environment.ts";
 
 const e2eDirectory = import.meta.dir;
-const demoMode = process.argv.includes("--demo");
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const outputDirectory = join(repositoryRoot, ".build/browser-journey/site");
 const wasmDirectory = join(repositoryRoot, ".build/browser-journey/wasm");
-const fontPaths = new Set([
-  ...fontManifest.faces.map((face) => `/fonts/${face.file}`),
-  "/fonts/manifest.json",
-]);
-
 for (const asset of ["assets/app.wasm", "scene-manifest.json"]) {
   if (!(await Bun.file(join(wasmDirectory, asset)).exists())) {
     throw new Error(
@@ -26,15 +19,12 @@ for (const asset of ["assets/app.wasm", "scene-manifest.json"]) {
 }
 
 for (const [entry, output] of [
-  ["dom-demo.ts", "dom-demo.js"],
   ["compiled-wasm.fixture.ts", "compiled-wasm.js"],
-  ["dom-surface.fixture.ts", "dom-surface.js"],
-  ["dom-typography.fixture.ts", "dom-typography.js"],
-  ["dom-geometry.fixture.ts", "dom-geometry.js"],
+  ["preview-readiness.fixture.ts", "preview-readiness.js"],
+  ["canvas-damage.fixture.ts", "canvas-damage.js"],
+  ["paint-batching.fixture.ts", "paint-batching.js"],
+  ["canvas-geometry.fixture.ts", "canvas-geometry.js"],
   ["geometry-corpus.fixture.ts", "geometry-corpus.js"],
-  ["dom-fidelity.fixture.ts", "dom-fidelity.js"],
-  ["font-qualification.fixture.ts", "font-qualification.js"],
-  ["dom-performance.fixture.ts", "dom-performance.js"],
   ["accessibility-actions.fixture.ts", "accessibility-actions.js"],
   ["accessibility-preferences.fixture.ts", "accessibility-preferences.js"],
   ["compiled-wasm-worker.ts", "compiled-wasm-worker.js"],
@@ -46,49 +36,39 @@ for (const [entry, output] of [
     format: "esm",
     naming: output,
     sourcemap: "external",
-    minify: entry === "dom-performance.fixture.ts",
   });
   if (!result.success)
     throw new AggregateError(result.logs, `Could not build ${entry}`);
 }
 
-const build = await Bun.build({
-  entrypoints: [join(e2eDirectory, "preview-readiness.fixture.ts")],
-  outdir: outputDirectory,
-  target: "browser",
-  format: "esm",
-  sourcemap: "external",
-  naming: "preview-readiness.js",
-});
-
-if (!build.success) {
-  for (const log of build.logs) {
-    console.error(log);
-  }
-  throw new Error("Could not build the browser preview-readiness fixture.");
-}
-
-const damageBuild = await Bun.build({
-  entrypoints: [join(e2eDirectory, "canvas-damage.fixture.ts")],
-  outdir: outputDirectory,
-  target: "browser",
-  format: "esm",
-  naming: "canvas-damage.js",
-});
-if (!damageBuild.success) {
-  throw new Error("Could not build the Canvas damage fixture.");
-}
-
-const paintBatchingBuild = await Bun.build({
-  entrypoints: [join(e2eDirectory, "paint-batching.fixture.ts")],
-  outdir: outputDirectory,
-  target: "browser",
-  format: "esm",
-  naming: "paint-batching.js",
-});
-if (!paintBatchingBuild.success) {
-  throw new Error("Could not build the paint-batching fixture.");
-}
+const assets: Record<string, string> = {
+  "/": join(e2eDirectory, "fixture.html"),
+  "/index.html": join(e2eDirectory, "fixture.html"),
+  "/style.css": join(repositoryRoot, "packages/web/style.css"),
+  "/preview-readiness.js": join(outputDirectory, "preview-readiness.js"),
+  "/canvas-damage.js": join(outputDirectory, "canvas-damage.js"),
+  "/paint-batching.js": join(outputDirectory, "paint-batching.js"),
+  "/canvas-geometry.js": join(outputDirectory, "canvas-geometry.js"),
+  "/geometry-corpus.js": join(outputDirectory, "geometry-corpus.js"),
+  "/accessibility-actions.js": join(
+    outputDirectory,
+    "accessibility-actions.js",
+  ),
+  "/accessibility-preferences.js": join(
+    outputDirectory,
+    "accessibility-preferences.js",
+  ),
+  "/compiled-wasm.html": join(e2eDirectory, "compiled-wasm.html"),
+  "/compiled-wasm.js": join(outputDirectory, "compiled-wasm.js"),
+  "/compiled-wasm.js.map": join(outputDirectory, "compiled-wasm.js.map"),
+  "/compiled-wasm-worker.js": join(outputDirectory, "compiled-wasm-worker.js"),
+  "/compiled-wasm-worker.js.map": join(
+    outputDirectory,
+    "compiled-wasm-worker.js.map",
+  ),
+  "/app.wasm": join(wasmDirectory, "assets/app.wasm"),
+  "/scene-manifest.json": join(wasmDirectory, "scene-manifest.json"),
+};
 
 const responseHeaders = {
   "Cross-Origin-Embedder-Policy": "require-corp",
@@ -113,72 +93,9 @@ const server = Bun.serve({
     if (path === "/favicon.ico") {
       return new Response(null, { status: 204, headers });
     }
-    if (fontPaths.has(path)) {
-      return new Response(
-        Bun.file(join(repositoryRoot, "packages/web", path.slice(1))),
-        { headers },
-      );
-    }
-
-    if (/^\/assets\/swifttui-fonts\/[a-f0-9]+\/[a-zA-Z0-9_.-]+$/.test(path)) {
-      return new Response(Bun.file(join(wasmDirectory, path.slice(1))), {
-        headers,
-      });
-    }
-
-    const wasmAssets: Record<string, string> = {
-      "/dom-demo.html": join(e2eDirectory, "dom-demo.html"),
-      "/dom-demo.js": join(outputDirectory, "dom-demo.js"),
-      "/font-qualification.js": join(outputDirectory, "font-qualification.js"),
-      "/dom-performance.js": join(outputDirectory, "dom-performance.js"),
-      "/dom-surface.js": join(outputDirectory, "dom-surface.js"),
-      "/dom-typography.js": join(outputDirectory, "dom-typography.js"),
-      "/dom-geometry.js": join(outputDirectory, "dom-geometry.js"),
-      "/geometry-corpus.js": join(outputDirectory, "geometry-corpus.js"),
-      "/dom-fidelity.js": join(outputDirectory, "dom-fidelity.js"),
-      "/accessibility-actions.js": join(
-        outputDirectory,
-        "accessibility-actions.js",
-      ),
-      "/accessibility-preferences.js": join(
-        outputDirectory,
-        "accessibility-preferences.js",
-      ),
-      "/compiled-wasm.html": join(e2eDirectory, "compiled-wasm.html"),
-      "/compiled-wasm.js": join(outputDirectory, "compiled-wasm.js"),
-      "/compiled-wasm.js.map": join(outputDirectory, "compiled-wasm.js.map"),
-      "/compiled-wasm-worker.js": join(
-        outputDirectory,
-        "compiled-wasm-worker.js",
-      ),
-      "/compiled-wasm-worker.js.map": join(
-        outputDirectory,
-        "compiled-wasm-worker.js.map",
-      ),
-      "/app.wasm": join(wasmDirectory, "assets/app.wasm"),
-      "/scene-manifest.json": join(wasmDirectory, "scene-manifest.json"),
-    };
-    const file = wasmAssets[path]
-      ? Bun.file(wasmAssets[path])
-      : path === "/" || path === "/index.html"
-        ? Bun.file(
-            join(e2eDirectory, demoMode ? "dom-demo.html" : "fixture.html"),
-          )
-        : path === "/preview-readiness.js"
-          ? Bun.file(join(outputDirectory, "preview-readiness.js"))
-          : path === "/canvas-damage.js"
-            ? Bun.file(join(outputDirectory, "canvas-damage.js"))
-            : path === "/paint-batching.js"
-              ? Bun.file(join(outputDirectory, "paint-batching.js"))
-              : path === "/style.css"
-                ? Bun.file(join(repositoryRoot, "packages/web/style.css"))
-                : undefined;
-    if (!file) {
-      return new Response("not found", {
-        status: 404,
-        headers,
-      });
-    }
+    const asset = assets[path];
+    if (!asset) return new Response("not found", { status: 404, headers });
+    const file = Bun.file(asset);
     return new Response(file, {
       headers: {
         ...headers,
@@ -188,11 +105,7 @@ const server = Bun.serve({
   },
 });
 
-console.log(
-  demoMode
-    ? `SwiftTUI DOM demo: ${server.url}`
-    : `SwiftTUI browser journey fixture: ${server.url}`,
-);
+console.log(`SwiftTUI browser journey fixture: ${server.url}`);
 
 // Playwright normally stops its subprocess group. It cannot do so if the
 // runner itself is killed. The shell that starts Bun may still be alive.

@@ -27,27 +27,7 @@ const bridges: ObservedBridge[] = [];
 const runtimes: import("../dist/index.js").WebHostSceneRuntime[] = [];
 const inputSent = new Map<number, number>();
 const inputLatencies: number[] = [];
-const controlSamples: {
-  input: number;
-  written?: number;
-  decoded?: number;
-  painted?: number;
-  composite?: number;
-}[] = [];
-let controlSampling = false;
-const decodedAt = new WeakMap<HostWireFrame, number>();
-document.addEventListener(
-  "keydown",
-  (event) => {
-    if (
-      controlSampling &&
-      event.key === "Enter" &&
-      (event.target as HTMLElement)?.getAttribute("aria-label") === "Activate"
-    )
-      controlSamples.push({ input: performance.now() });
-  },
-  true,
-);
+const painted = new Map<string, HostWireFrame>();
 let measuring = false;
 const heartbeats: number[] = [];
 let lastHeartbeat = performance.now();
@@ -69,13 +49,8 @@ const geometryTimings: {
   painted?: number;
 }[] = [];
 const sentInputs: string[] = [];
-let finalSizeDelivered = 0;
 function observeAnimationFrame() {
   animationFrame++;
-  const revision = runtimes[0]?.geometrySnapshot?.sourceRevision;
-  const timing = geometryTimings.find((item) => item.revision === revision);
-  if (timing && timing.painted === undefined)
-    timing.painted = performance.now();
   if (!disposed) requestAnimationFrame(observeAnimationFrame);
 }
 requestAnimationFrame(observeAnimationFrame);
@@ -110,7 +85,6 @@ class ObservedBridge extends BrowserWASIBridge {
         );
         if (timing && timing.received === undefined)
           timing.received = performance.now();
-        decodedAt.set(frame, performance.now());
         frames[sceneId] = frame;
         frameCounts[sceneId] = (frameCounts[sceneId] ?? 0) + 1;
         const text = frame.rows
@@ -183,20 +157,17 @@ const api = {
       jspiSettled,
       environments: bridges.map((b) => b.environment),
       inputLatencies,
-      controlSamples,
       heartbeats,
       paints: runtimes.map((r) => r.paintStatistics),
       geometry: runtimes.map((r) => r.geometrySnapshot),
       geometryTimings,
       sentInputs,
-      finalSizeDelivered,
     };
   },
   async start(
     mode: "worker" | "main-thread" | "auto",
     scene = "alpha",
     environment?: Record<string, string>,
-    renderer: "canvas" | "dom" = "canvas",
     assets: { wasm?: string; worker?: string } = {},
   ) {
     if (controller) throw new Error("The compiled WASM app is already started");
@@ -205,7 +176,6 @@ const api = {
       manifestUrl: new URL("/scene-manifest.json", location.href),
       initialSceneId: scene,
       environment,
-      renderer,
       bridgeFactory(options) {
         const bridge = new ObservedBridge({
           sceneId: options.sceneId,
@@ -222,11 +192,6 @@ const api = {
           new URL(assets.wasm ?? "/app.wasm", location.href),
           {
             executionMode: mode,
-            onInputWritten: (event) => {
-              const sample = controlSamples.at(-1);
-              if (controlSampling && sample && sample.decoded === undefined)
-                sample.written = event.writtenAt;
-            },
             onRuntimeCreated: (runtime) => {
               runtimes.push(
                 runtime as import("../dist/index.js").WebHostSceneRuntime,
@@ -265,31 +230,26 @@ const api = {
           },
         )({
           ...options,
-          onSurfacePainted: (event) => {
-            const sample = controlSamples.at(-1);
-            if (
-              !controlSampling ||
-              !sample ||
-              sample.painted !== undefined ||
-              !event.frame
-            )
-              return;
-            const count = event.frame.accessibilityTree?.find((node) =>
-              /^Activated \d+$/.test(node.label ?? ""),
-            )?.label;
-            if (count !== `Activated ${controlSamples.length}`) return;
-            sample.decoded = decodedAt.get(event.frame);
-            sample.painted = event.paintedAt;
-            requestAnimationFrame(() => {
-              sample.composite = performance.now();
-            });
+          onSurfacePainted: ({ frame, paintedAt }) => {
+            if (!frame) return;
+            painted.set(options.descriptor.id, frame);
+            const timing = geometryTimings.find(
+              (item) => item.revision === frame.geometryRevision,
+            );
+            if (timing && timing.painted === undefined)
+              timing.painted = paintedAt;
           },
         }),
     });
   },
-  beginControlSample() {
-    controlSamples.length = 0;
-    controlSampling = true;
+  // Text from the last frame actually painted, including a deferred paint.
+  paintedText(scene: string) {
+    return (
+      painted
+        .get(scene)
+        ?.rows.map((row) => row.map((cell) => cell[1]).join(""))
+        .join("\n") ?? ""
+    );
   },
   setFontSize(fontSize: number) {
     for (const runtime of runtimes) runtime.setStyle({ fontSize });
@@ -300,28 +260,11 @@ const api = {
   async switchScene(scene: string) {
     await controller?.switchScene(scene);
   },
-  resources() {
-    return {
-      nodes: document.querySelectorAll("#wasm-mount *").length,
-      fonts: document.fonts.size,
-      painters: runtimes.map(
-        (runtime) =>
-          (
-            runtime as unknown as {
-              painter: { statistics: Record<string, number> };
-            }
-          ).painter.statistics,
-      ),
-      paints: runtimes.map((runtime) => runtime.paintStatistics),
-      scenes: runtimes.map((runtime) => runtime.descriptor.id),
-    };
-  },
   resizeMount(width: number, height: number) {
     const mount = requiredElement("wasm-mount");
     mount.style.width = `${width}px`;
     mount.style.height = `${height}px`;
     for (const runtime of runtimes) runtime.refreshGeometry();
-    finalSizeDelivered = performance.now();
   },
   beginSample() {
     inputLatencies.length = 0;
@@ -377,10 +320,6 @@ requiredElement("start-accessibility").onclick = () => {
     .start(
       "worker",
       new URLSearchParams(location.search).get("scene") ?? "accessibility",
-      undefined,
-      new URLSearchParams(location.search).get("renderer") === "dom"
-        ? "dom"
-        : "canvas",
     )
     .catch((error: unknown) => errors.push(String(error)));
 };

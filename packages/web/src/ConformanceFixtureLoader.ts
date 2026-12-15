@@ -188,11 +188,7 @@ function manifestBinding(
   stage: ConformanceStage;
   runners: ConformanceRunner[];
 } {
-  const allRecord: ConformanceRunner[] = [
-    "swift-reference",
-    "web-canvas",
-    "web-dom",
-  ];
+  const allRecord: ConformanceRunner[] = ["swift-reference", "web-canvas"];
   switch (mutationClass) {
     case "control":
     case "baseline-loss":
@@ -209,7 +205,7 @@ function manifestBinding(
         : {
             kind: "web-painter",
             stage: "s2",
-            runners: ["web-canvas", "web-dom"],
+            runners: ["web-canvas"],
           };
     case "image-decode-failure":
       return { kind: "web-painter", stage: "s2", runners: ["web-canvas"] };
@@ -217,7 +213,7 @@ function manifestBinding(
       return {
         kind: "record",
         stage: "s1",
-        runners: ["web-canvas", "web-dom"],
+        runners: ["web-canvas"],
       };
     case "websocket-detached-backlog":
       return {

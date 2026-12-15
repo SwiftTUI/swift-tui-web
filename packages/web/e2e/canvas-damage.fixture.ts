@@ -18,6 +18,7 @@ export interface CanvasDamageResult {
 
 declare global {
   interface Window {
+    runCanvasGifAudit(dataBase64: string): Promise<number[][]>;
     runCanvasDamageAudit(overlapping: boolean): Promise<CanvasDamageResult>;
     runCanvasGlyphDamageAudit(
       previous: string,
@@ -329,5 +330,54 @@ window.runCanvasGlyphDamageAudit = (previous, next) => {
   } finally {
     actual.painter.dispose();
     reference.painter.dispose();
+  }
+};
+
+window.runCanvasGifAudit = async (dataBase64) => {
+  const canvas = document.createElement("canvas");
+  const metrics = {
+    columns: 1,
+    rows: 1,
+    cellWidth: 10,
+    cellHeight: 24,
+    pixelScale: 1,
+    style: normalizeWebHostTerminalStyle({}),
+  };
+  canvas.width = metrics.cellWidth;
+  canvas.height = metrics.cellHeight;
+  const frame: HostWireFrame = {
+    version: 4,
+    width: 1,
+    height: 1,
+    styles: [null],
+    rows: [[]],
+    images: [
+      {
+        id: "raw-gif",
+        format: "gif",
+        bounds: [0, 0, 1, 1],
+        visibleBounds: [0, 0, 1, 1],
+        scalingMode: "stretch",
+        dataBase64,
+      },
+    ],
+  };
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  const painter = new CanvasSurfacePainter();
+  try {
+    const decoded = new Promise<void>((resolve) =>
+      painter.attach(canvas, resolve),
+    );
+    painter.paint(metrics, frame);
+    await decoded;
+    const pixels: number[][] = [];
+    for (let i = 0; i < 6; i++) {
+      if (i > 0) await new Promise((resolve) => setTimeout(resolve, 75));
+      painter.paint(metrics, frame);
+      pixels.push(Array.from(context.getImageData(5, 12, 1, 1).data));
+    }
+    return pixels;
+  } finally {
+    painter.dispose();
   }
 };

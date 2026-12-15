@@ -1,20 +1,10 @@
 import { AccessibilityTreeMounter } from "./AccessibilityTree.ts";
+import { CanvasFocusIndicator } from "./CanvasFocusIndicator.ts";
 import {
-  type CanvasSurfaceMetrics,
-  CanvasSurfacePainter,
-} from "./CanvasSurfacePainter.ts";
-import { DomFocusIndicator } from "./DomFocusIndicator.ts";
-import {
-  DOM_FONT_FAMILY,
-  type DomFontOptions,
-  DomFontResources,
-  type DomFontResult,
-} from "./DomFontResources.ts";
-import {
-  DomGeometryController,
-  type DomGeometrySnapshot,
-} from "./DomGeometry.ts";
-import { DomSurfacePainter } from "./DomSurfacePainter.ts";
+  CanvasGeometryController,
+  type CanvasGeometrySnapshot,
+} from "./CanvasGeometry.ts";
+import { CanvasSurfacePainter } from "./CanvasSurfacePainter.ts";
 import { encodeGeometryControlMessage } from "./HostGeometryProtocol.ts";
 import { HostGeometrySession } from "./HostGeometrySession.ts";
 import type {
@@ -49,10 +39,7 @@ import {
   type WebHostPaintScheduling,
   type WebHostPaintStatistics,
 } from "./SurfacePaintScheduler.ts";
-import {
-  resolveSurfaceRenderer,
-  type WebHostSurfaceRendererKind,
-} from "./SurfaceRenderer.ts";
+import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import { fontForStyle } from "./SurfaceTypography.ts";
 import type { WebHostSceneDescriptor } from "./WebHostSceneManifest.ts";
 import {
@@ -62,9 +49,6 @@ import {
   type WebHostTerminalStyle,
   webTUITerminalBackgroundColor,
 } from "./WebHostTerminalStyle.ts";
-
-// Keep these checks at the use sites so bundlers remove the unused imports.
-declare const SWIFTTUI_WEB_RENDERER: "canvas" | "dom" | undefined;
 
 const maximumDiagnosticText = 16384;
 /** A line of the run log of a WASI application, which is its standard error. */
@@ -95,13 +79,9 @@ export interface WebHostSceneBridge {
  * One completed presenter paint, reported through
  * {@link WebHostSceneRuntimeOptions.onSurfacePainted}.
  *
- * This is an *observable presentation boundary*: the runtime's presenter
- * (Canvas 2D or DOM) has finished applying `frame` to its surface. It is not a
- * physical display timestamp. A Canvas paint becomes visible at the browser's
- * next compositing opportunity and a DOM update at its next style/layout
- * pass, so a consumer measuring input-to-presentation latency should read
- * `paintedAt` as "no earlier than this" and, if it needs the display edge,
- * also record the next animation-frame callback after it.
+ * The timestamp follows the canvas paint. The pixels become visible at the
+ * browser's next compositing opportunity. To measure the display edge, record
+ * the following animation-frame callback as well.
  */
 export interface WebHostSurfacePaintedEvent {
   /**
@@ -178,18 +158,6 @@ export interface WebHostSceneRuntimeOptions {
    */
   suspendWhenHidden?: boolean;
   /**
-   * Which surface presenter draws the scene's frames. `"canvas"`
-   * paints onto a 2D `<canvas>`; experimental `"dom"` renders cells as absolutely
-   * positioned text elements — native font rendering and, uniquely, real
-   * text selection: drag rendered text to select; buttons and other controls
-   * retain application pointer input. Defaults to the build's selected renderer,
-   * or Canvas in an unconfigured library build. An excluded renderer is rejected.
-   * See {@link WebHostSurfaceRendererKind}.
-   */
-  renderer?: WebHostSurfaceRendererKind;
-  /** Font asset location and bounded readiness wait for the experimental DOM presenter. */
-  domFont?: DomFontOptions;
-  /**
    * How the scene element occupies the mount. `"fill"` (default) stretches
    * to 100% of the mount in both directions with no resize handle;
    * `"resizable"` is the standalone page's user-resizable frame. See
@@ -262,10 +230,9 @@ export function coarsePrimaryPointer(): boolean {
 }
 
 /**
- * One scene runtime with replaceable Canvas and DOM presenters. Canvas retains
- * receipt-time input routing. DOM publishes text, pointer/link routing and its
- * ARIA sidecar together, only when the captured producer geometry matches the
- * latest measurable host request. Until then the previous frame stays visible.
+ * Paints the canvas and updates the semantic accessibility tree together.
+ * With negotiated geometry, input follows the last painted frame until the
+ * producer returns a frame for the latest measurable grid.
  * Transport decoding and nonvisual controls remain ordered and synchronous;
  * visual frames coalesce without dropping announcements or image payloads.
  */
@@ -284,28 +251,16 @@ export class WebHostSceneRuntime {
   ) => void;
   private readonly synchronizeAccessibilityFocus: boolean;
   private readonly wheelMode: WheelMode;
-  private readonly rendererKind: WebHostSurfaceRendererKind;
   private readonly sceneFrame: WebHostSceneFrameMode;
-  private readonly painter: CanvasSurfacePainter | DomSurfacePainter;
-  private readonly domPainter?: DomSurfacePainter;
-  private readonly canvasPainter?: CanvasSurfacePainter;
+  private readonly painter: CanvasSurfacePainter;
   private readonly paintScheduler: SurfacePaintScheduler;
   private readonly inputEncoder = new InputEventEncoder();
   private awaitingConnectionFrame = false;
   private currentStyle: ResolvedWebHostTerminalStyle;
   private canvas?: HTMLCanvasElement;
   private canvasScale = 1;
-  private domSurfaceRoot?: HTMLElement;
-  private textInputPress?: {
-    location: CellLocation;
-    event: PointerEvent;
-    moved: boolean;
-    revision?: number;
-    viewportRevision?: number;
-  };
-  private domFocus?: DomFocusIndicator;
-  private lastDomSurfaceSize?: { width: number; height: number };
-  private domGeometry?: DomGeometryController;
+  private focusOverlay?: CanvasFocusIndicator;
+  private geometry?: CanvasGeometryController;
   private readonly geometrySession = new HostGeometrySession();
   private readonly embeddingMount: HTMLElement;
   private geometryRefreshHandle?: number;
@@ -325,27 +280,20 @@ export class WebHostSceneRuntime {
   private paintedGeometryRevision?: number;
   private paintedViewportRevision?: number;
   private get pointerRevision(): number | undefined {
-    return this.domGeometry
+    return this.geometry
       ? this.geometrySession.pointerRevision
       : this.paintedViewportRevision !== undefined
         ? this.paintedGeometryRevision
         : undefined;
   }
   private get pointerViewportRevision(): number | undefined {
-    return this.domGeometry
+    return this.geometry
       ? this.geometrySession.pointerViewportRevision
       : this.paintedViewportRevision;
   }
   private disposed = false;
-  private stagedFontChange = false;
   private reprojecting = false;
   private geometryWaitTimer?: ReturnType<typeof setTimeout>;
-  private readonly domFontOptions?: DomFontOptions;
-  private fontResources?: DomFontResources;
-  private activeFontResources?: DomFontResources;
-  private fontPending = false;
-  private fontResult?: DomFontResult;
-  private loadingFont?: HTMLElement;
   private accessibilityTree?: AccessibilityTreeMounter;
   private readonly chrome: HTMLElement;
   private diagnosticText?: HTMLElement;
@@ -355,7 +303,6 @@ export class WebHostSceneRuntime {
   private issuesBeforeFirstFrame = "";
   private resizeObserver?: ResizeObserver;
   private detachMetricObservers?: () => void;
-  private nativePointerGesture = false;
   private detachInputHandlers?: () => void;
   private syncTouchMoveListener?: (frame?: HostWireFrame) => void;
   private currentFrame?: HostWireFrame;
@@ -389,18 +336,9 @@ export class WebHostSceneRuntime {
   private detachPointerParadigmObserver?: () => void;
 
   constructor(options: WebHostSceneRuntimeOptions) {
-    this.rendererKind = resolveSurfaceRenderer(options.renderer);
     this.descriptor = options.descriptor;
     this.embeddingMount = options.mount;
-    this.currentStyle = normalizeWebHostTerminalStyle(
-      (typeof SWIFTTUI_WEB_RENDERER === "undefined" ||
-        SWIFTTUI_WEB_RENDERER === "dom") &&
-        this.rendererKind === "dom" &&
-        !options.style.fontFamily
-        ? { ...options.style, fontFamily: DOM_FONT_FAMILY }
-        : options.style,
-    );
-    this.domFontOptions = options.domFont;
+    this.currentStyle = normalizeWebHostTerminalStyle(options.style);
     this.bridge = options.bridge;
     this.onInput = (chunk) => {
       if (!this.awaitingConnectionFrame) options.onInput(chunk);
@@ -412,39 +350,15 @@ export class WebHostSceneRuntime {
     this.wheelMode =
       options.wheelMode ?? legacyWheelMode(options.captureWheelInput);
     this.sceneFrame = options.sceneFrame ?? "fill";
-    const onImagePayloadMiss = (
-      ids: readonly string[],
-    ): readonly string[] | void => {
-      return this.bridge?.requestImagePayloads?.(ids);
-    };
-    if (
-      (typeof SWIFTTUI_WEB_RENDERER === "undefined" ||
-        SWIFTTUI_WEB_RENDERER === "dom") &&
-      this.rendererKind === "dom"
-    ) {
-      this.domPainter = new DomSurfacePainter({
-        onResourceLimit: (message) => this.writeOutput(`${message}\n`),
-        onImagePayloadMiss,
-        onOpenHyperlink: options.onOpenHyperlink,
-      });
-    }
-    if (
-      (typeof SWIFTTUI_WEB_RENDERER === "undefined" ||
-        SWIFTTUI_WEB_RENDERER === "canvas") &&
-      this.rendererKind === "canvas"
-    ) {
-      this.canvasPainter = new CanvasSurfacePainter({ onImagePayloadMiss });
-    }
-    const painter = this.domPainter ?? this.canvasPainter;
-    if (!painter)
-      throw new Error(`Unsupported surface renderer: ${this.rendererKind}`);
-    this.painter = painter;
+    this.painter = new CanvasSurfacePainter({
+      onImagePayloadMiss: (ids) => this.bridge?.requestImagePayloads?.(ids),
+    });
     const paintScheduling =
       options.paintScheduling ?? defaultAnimationFrameScheduler();
     this.paintScheduler = new SurfacePaintScheduler(
       paintScheduling === "synchronous" ? undefined : paintScheduling,
       (request) => this.paint(request),
-      (frame) => !this.domGeometry || this.geometrySession.canPresent(frame),
+      (frame) => !this.geometry || this.geometrySession.canPresent(frame),
       (message) => {
         this.writeOutput(`${message}\n`);
         void this.bridge?.dispose();
@@ -475,33 +389,16 @@ export class WebHostSceneRuntime {
 
   async mount(): Promise<void> {
     if (this.disposed) return;
-    if (this.surfaceElement) {
+    if (this.canvas) {
       return;
     }
 
-    let surfaceElement: HTMLElement;
-    if (this.domPainter) {
-      const surfaceRoot = document.createElement("div");
-      surfaceRoot.className =
-        "webhost-scene__surface webhost-scene__surface--dom";
-      surfaceRoot.setAttribute("aria-hidden", "true");
-      this.domSurfaceRoot = surfaceRoot;
-      surfaceElement = surfaceRoot;
-      this.domPainter.attach(surfaceRoot);
-    } else if (this.canvasPainter) {
-      const canvas = document.createElement("canvas");
-      canvas.className = "webhost-scene__surface";
-      canvas.setAttribute("aria-hidden", "true");
-      this.canvas = canvas;
-      surfaceElement = canvas;
-      // A decode completion asks for a repaint; many completing at once fold
-      // into the next animation frame rather than each painting the surface.
-      this.canvasPainter.attach(canvas, () =>
-        this.paintScheduler.requestRepaint(),
-      );
-    } else {
-      throw new Error(`Unsupported surface renderer: ${this.rendererKind}`);
-    }
+    const canvas = document.createElement("canvas");
+    canvas.className = "webhost-scene__surface";
+    canvas.setAttribute("aria-hidden", "true");
+    this.canvas = canvas;
+    // Coalesce asynchronous image decodes into the next paint.
+    this.painter.attach(canvas, () => this.paintScheduler.requestRepaint());
     this.accessibilityTree = new AccessibilityTreeMounter(
       (target, request, requestID) => {
         this.onInput(
@@ -512,21 +409,14 @@ export class WebHostSceneRuntime {
     );
     this.chrome.append(this.accessibilityTree.navigationElement);
     this.terminalMount.replaceChildren(
-      surfaceElement,
+      canvas,
       this.accessibilityTree.element,
       this.accessibilityTree.announcerElement,
     );
-    this.domFocus = new DomFocusIndicator(
-      this.terminalMount,
-      () => this.nativePointerGesture || this.hasSurfaceSelection(),
-    );
-    // Both painters negotiate measured CSS typography with the producer. The
-    // legacy branch remains for non-browser embedders without CSS measurement.
-    if (
-      this.domSurfaceRoot ||
-      this.terminalMount.ownerDocument?.defaultView?.getComputedStyle
-    ) {
-      this.domGeometry = new DomGeometryController(this.terminalMount);
+    this.focusOverlay = new CanvasFocusIndicator(this.terminalMount);
+    // Non-browser embedders without CSS measurement use the resize fallback.
+    if (this.terminalMount.ownerDocument?.defaultView?.getComputedStyle) {
+      this.geometry = new CanvasGeometryController(this.terminalMount);
       this.paintScheduler.setHeld(true);
     }
     this.installInputHandlers();
@@ -541,7 +431,6 @@ export class WebHostSceneRuntime {
         this.paintedGeometryRevision = undefined;
         this.paintedViewportRevision = undefined;
         this.finishGeometryWait();
-        this.domGeometry?.resetParagraphs();
         this.geometrySession.resetConnection();
         this.paintScheduler.resetSession();
         this.terminalMount.setAttribute("aria-busy", "true");
@@ -561,8 +450,7 @@ export class WebHostSceneRuntime {
     });
 
     this.applyStyle(this.currentStyle);
-    if (this.domSurfaceRoot) this.loadDomFont(this.currentStyle);
-    else this.bridge?.updateRenderStyle(this.currentStyle);
+    this.bridge?.updateRenderStyle(this.currentStyle);
     this.installPointerParadigmObserver();
     this.sendPointerCapabilitiesIfChanged(coarsePrimaryPointer());
     this.measureCells();
@@ -610,22 +498,6 @@ export class WebHostSceneRuntime {
     return this.paintScheduler.statistics;
   }
 
-  /** Live presentation ownership, independent from the wire allocation caps. */
-  get resourceStatistics() {
-    return {
-      dom: this.domPainter?.statistics,
-      semanticNodes: this.terminalMount.querySelectorAll(
-        ".webhost-scene__accessibility-tree *",
-      ).length,
-      fontFaceLeases:
-        (this.fontResources?.ownedFaceLeases ?? 0) +
-        (this.activeFontResources !== this.fontResources
-          ? (this.activeFontResources?.ownedFaceLeases ?? 0)
-          : 0),
-      paintQueue: this.paintScheduler.statistics,
-    };
-  }
-
   private updateRuntimeSuspension(): void {
     const suspended =
       this.suspendWhenHidden && (!this.isVisible || !this.documentVisible);
@@ -645,20 +517,7 @@ export class WebHostSceneRuntime {
 
   setStyle(style: WebHostTerminalStyle): void {
     if (this.disposed) return;
-    const next = normalizeWebHostTerminalStyle(
-      (typeof SWIFTTUI_WEB_RENDERER === "undefined" ||
-        SWIFTTUI_WEB_RENDERER === "dom") &&
-        this.domSurfaceRoot &&
-        !style.fontFamily
-        ? { ...style, fontFamily: DOM_FONT_FAMILY }
-        : style,
-    );
-    if (this.domSurfaceRoot) {
-      this.stagedFontChange = true;
-      this.loadDomFont(next);
-      return;
-    }
-    this.currentStyle = next;
+    this.currentStyle = normalizeWebHostTerminalStyle(style);
     this.applyStyle(this.currentStyle);
     this.bridge?.updateRenderStyle(this.currentStyle);
     this.measureCells();
@@ -676,23 +535,22 @@ export class WebHostSceneRuntime {
     if (!this.diagnosticText) {
       const diagnosticText = document.createElement("pre");
       diagnosticText.className = "webhost-scene__diagnostic";
-      if (this.rendererKind === "dom") {
-        diagnosticText.setAttribute("role", "status");
-        Object.assign(diagnosticText.style, {
-          position: "absolute",
-          inset: "auto 0 0",
-          zIndex: "5",
-          boxSizing: "border-box",
-          margin: "0",
-          padding: "8px",
-          maxHeight: "50%",
-          overflow: "auto",
-          whiteSpace: "pre-wrap",
-          font: "12px/1.4 system-ui, sans-serif",
-          color: "#fff",
-          background: "#402020",
-        });
-      }
+      // Keep diagnostics visible when the canvas fills the clipped mount.
+      diagnosticText.setAttribute("role", "status");
+      Object.assign(diagnosticText.style, {
+        position: "absolute",
+        inset: "auto 0 0",
+        zIndex: "5",
+        boxSizing: "border-box",
+        margin: "0",
+        padding: "8px",
+        maxHeight: "50%",
+        overflow: "auto",
+        whiteSpace: "pre-wrap",
+        font: "12px/1.4 system-ui, sans-serif",
+        color: "#fff",
+        background: "#402020",
+      });
       this.diagnosticText = diagnosticText;
       this.terminalMount.appendChild(diagnosticText);
     }
@@ -783,15 +641,12 @@ export class WebHostSceneRuntime {
     // never run against a disposed painter or a removed mount.
     this.disposed = true;
     this.finishGeometryWait();
-    this.fontResources?.dispose();
-    if (this.activeFontResources !== this.fontResources)
-      this.activeFontResources?.dispose();
     if (this.geometryRefreshHandle !== undefined)
       globalThis.cancelAnimationFrame?.(this.geometryRefreshHandle);
-    this.domGeometry?.dispose();
+    this.geometry?.dispose();
     this.paintScheduler.dispose();
     this.painter.dispose();
-    this.domFocus?.dispose();
+    this.focusOverlay?.dispose();
     this.accessibilityTree?.dispose();
     this.accessibilityTree = undefined;
     this.detachInputHandlers?.();
@@ -835,14 +690,14 @@ export class WebHostSceneRuntime {
     };
   }
 
-  /** Decode every frame; DOM eligibility is checked again at paint time. */
+  /** Decode every frame; Geometry eligibility is checked again at paint time. */
   private presentSurface(
     frame: HostWireFrame,
     recoveredImagePayloadIds?: readonly string[],
   ): void {
     if (this.disposed) return;
     this.learnBuild(frame);
-    if (this.domGeometry) {
+    if (this.geometry) {
       this.geometrySession.observe(frame);
       this.sendGeometryIfNeeded();
       // Legacy peers have no geometry lease. Preserve their existing newest-
@@ -944,7 +799,7 @@ export class WebHostSceneRuntime {
     this.terminalMount.style.position = "relative";
     // Keep the terminal in the flexible track when page chrome hides the
     // header. Auto-placement into the first, intrinsic track can collapse an
-    // initially empty DOM surface before its first geometry request.
+    // initially empty canvas before its first geometry request.
     this.terminalMount.style.gridRow = "2";
     this.terminalMount.style.boxSizing = "border-box";
     this.terminalMount.style.width = "100%";
@@ -973,15 +828,6 @@ export class WebHostSceneRuntime {
       this.canvas.style.width = "100%";
       this.canvas.style.height = "100%";
     }
-    if (this.domSurfaceRoot) {
-      this.domSurfaceRoot.style.display = "block";
-      this.domSurfaceRoot.style.position = "relative";
-    }
-  }
-
-  /** The element the active painter presents frames into. */
-  private get surfaceElement(): HTMLElement | undefined {
-    return this.canvas ?? this.domSurfaceRoot;
   }
 
   private applyVisibility(): void {
@@ -995,30 +841,25 @@ export class WebHostSceneRuntime {
 
   private installResizeObserver(): void {
     const refresh = () => {
-      if (this.domGeometry) {
+      if (this.geometry) {
         this.refreshGeometry();
         return;
       }
-      this.domPainter?.invalidateFontMetrics();
       this.resizeToMount();
     };
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(refresh);
       this.resizeObserver.observe(this.terminalMount);
-      if (this.domGeometry) this.resizeObserver.observe(this.embeddingMount);
-      if (this.domGeometry)
-        this.resizeObserver.observe(this.domGeometry.probe.element);
+      if (this.geometry) this.resizeObserver.observe(this.embeddingMount);
+      if (this.geometry)
+        this.resizeObserver.observe(this.geometry.probe.element);
     }
     const fonts = document.fonts;
-    // Stylesheet insertion and ancestor class/style changes can alter visible
-    // text without resizing the fixed row boxes. Observe only stylesheet and
-    // ancestor state, never the painter's per-frame DOM mutations.
+    // Stylesheets and ancestor styles can change cell metrics without
+    // resizing the mount. Ignore updates inside the accessibility tree.
     const userStyleObserver =
-      this.domGeometry && typeof MutationObserver !== "undefined"
-        ? new MutationObserver(() => {
-            this.domPainter?.invalidateFontMetrics();
-            refresh();
-          })
+      this.geometry && typeof MutationObserver !== "undefined"
+        ? new MutationObserver(refresh)
         : undefined;
     if (userStyleObserver) {
       userStyleObserver.observe(document.head, {
@@ -1037,14 +878,8 @@ export class WebHostSceneRuntime {
           attributeFilter: ["style", "class"],
         });
     }
-    const refreshFonts = () => {
-      // A custom/fallback face can change fractional shaping advances while
-      // the rounded grid pitch stays identical. Reprobe inline runs as well.
-      this.domPainter?.invalidateFontMetrics();
-      refresh();
-    };
-    fonts?.addEventListener?.("loadingdone", refreshFonts);
-    fonts?.addEventListener?.("loadingerror", refreshFonts);
+    fonts?.addEventListener?.("loadingdone", refresh);
+    fonts?.addEventListener?.("loadingerror", refresh);
     globalThis.window?.addEventListener?.("resize", refresh);
     globalThis.window?.visualViewport?.addEventListener("resize", refresh);
     let dpr: MediaQueryList | undefined;
@@ -1082,8 +917,8 @@ export class WebHostSceneRuntime {
       userStyleObserver?.disconnect();
       for (const query of preferences)
         query.removeEventListener?.("change", preferenceChanged);
-      fonts?.removeEventListener?.("loadingdone", refreshFonts);
-      fonts?.removeEventListener?.("loadingerror", refreshFonts);
+      fonts?.removeEventListener?.("loadingdone", refresh);
+      fonts?.removeEventListener?.("loadingerror", refresh);
       globalThis.window?.removeEventListener?.("resize", refresh);
       globalThis.window?.visualViewport?.removeEventListener("resize", refresh);
       dpr?.removeEventListener?.("change", changedDpr);
@@ -1096,26 +931,7 @@ export class WebHostSceneRuntime {
         event.metaKey ||
         event.isComposing ||
         // Safari's IME-confirming Enter can arrive after compositionend.
-        (event.key === "Enter" && event.keyCode === 229) ||
-        (this.rendererKind === "dom" &&
-          event.ctrlKey &&
-          ([
-            "f",
-            "+",
-            "=",
-            "-",
-            "0",
-            "l",
-            "r",
-            "t",
-            "w",
-            "n",
-            "tab",
-            "pageup",
-            "pagedown",
-          ].includes(event.key.toLowerCase()) ||
-            (event.key.toLowerCase() === "c" &&
-              document.getSelection?.()?.isCollapsed === false)))
+        (event.key === "Enter" && event.keyCode === 229)
       ) {
         return;
       }
@@ -1131,12 +947,6 @@ export class WebHostSceneRuntime {
         }
         return;
       }
-      if (
-        this.rendererKind === "dom" &&
-        event.altKey &&
-        ["ArrowLeft", "ArrowRight"].includes(event.key)
-      )
-        return;
       const message = this.inputEncoder.encodeKey(event);
       if (!message) {
         return;
@@ -1172,37 +982,11 @@ export class WebHostSceneRuntime {
         event.pointerType === "touch" && location
           ? touchPanDirections(this.currentFrame, location)
           : undefined;
-      if (
-        (!directions && this.allowsNativeTextSelection(event)) ||
-        this.isNativeLink(event)
-      ) {
-        this.nativePointerGesture = true;
-        // Preserve the browser's native selection gesture. A collapsed click
-        // in an editable field still needs the app's normal focus/caret route.
-        this.textInputPress =
-          location && this.domPainter?.isTextInput(location.x, location.y)
-            ? {
-                location,
-                event,
-                moved: false,
-                revision: this.pointerRevision,
-                viewportRevision: this.pointerViewportRevision,
-              }
-            : undefined;
-        if (this.allowsNativeTextSelection(event))
-          this.terminalMount.focus?.({ preventScroll: true });
-        this.domFocus?.refresh();
-        return;
-      }
       if (!location) return;
       this.touchPan = directions
         ? { clientX: event.clientX, clientY: event.clientY, directions }
         : undefined;
 
-      this.nativePointerGesture = false;
-      this.textInputPress = undefined;
-      if (this.hasSurfaceSelection())
-        document.getSelection()?.removeAllRanges();
       this.canceledPointerId = undefined;
       const button = this.inputEncoder.pointerButton(event.button);
       this.activePointerButton = button;
@@ -1257,45 +1041,6 @@ export class WebHostSceneRuntime {
         this.canceledPointerId = undefined;
         return;
       }
-      if (
-        !this.hasCapturedPointer &&
-        (this.nativePointerGesture ||
-          this.allowsNativeTextSelection(event) ||
-          this.isNativeLink(event))
-      ) {
-        const press = this.textInputPress;
-        this.textInputPress = undefined;
-        this.nativePointerGesture = false;
-        if (
-          press &&
-          !press.moved &&
-          press.revision === this.pointerRevision &&
-          press.viewportRevision === this.pointerViewportRevision
-        ) {
-          if (this.hasSurfaceSelection())
-            document.getSelection()?.removeAllRanges();
-          this.onInput(
-            this.inputEncoder.encodePointerDown(
-              press.location,
-              "primary",
-              press.event,
-              this.pointerRevision,
-              this.pointerViewportRevision,
-            ),
-          );
-          this.onInput(
-            this.inputEncoder.encodePointerUp(
-              press.location,
-              "primary",
-              event,
-              this.pointerRevision,
-              this.pointerViewportRevision,
-            ),
-          );
-        }
-        this.domFocus?.refresh();
-        return;
-      }
       const location = this.hasCapturedPointer
         ? this.rawCellLocation(event)
         : this.cellLocation(event);
@@ -1342,23 +1087,6 @@ export class WebHostSceneRuntime {
         // The first hover proves that the canceled press is over.
         this.canceledPointerId = undefined;
       }
-      const press = this.textInputPress;
-      if (
-        press &&
-        Math.hypot(
-          event.clientX - press.event.clientX,
-          event.clientY - press.event.clientY,
-        ) > 3
-      )
-        press.moved = true;
-      if (
-        !this.hasCapturedPointer &&
-        (this.nativePointerGesture ||
-          this.allowsNativeTextSelection(event) ||
-          this.isNativeLink(event))
-      ) {
-        return;
-      }
       const location =
         event.buttons && this.hasCapturedPointer
           ? this.rawCellLocation(event)
@@ -1385,7 +1113,7 @@ export class WebHostSceneRuntime {
     // Forwards a wheel to the app and consumes it, or returns false to leave
     // it to the page or the browser.
     const forwardWheel = (event: WheelEvent): boolean => {
-      // Ctrl/Command+wheel is browser zoom with either renderer; browsers also
+      // Ctrl/Command+wheel is browser zoom. Browsers also
       // deliver a trackpad pinch as a Ctrl+wheel. Never claim it for the app.
       if (this.wheelMode === "passive" || event.ctrlKey || event.metaKey) {
         return false;
@@ -1441,19 +1169,7 @@ export class WebHostSceneRuntime {
       if (event.pointerId === this.capturedPointerId)
         this.cancelGeometryPointer();
     };
-    const blurPointer = () => {
-      this.cancelGeometryPointer();
-      endNativeDrag();
-    };
-    const endNativeDrag = () => {
-      this.nativePointerGesture = false;
-      this.textInputPress = undefined;
-      this.domFocus?.refresh();
-    };
-    const selectionChanged = () => this.domFocus?.refresh();
-    document.addEventListener?.("selectionchange", selectionChanged);
-    document.addEventListener?.("pointerup", endNativeDrag);
-    document.addEventListener?.("pointercancel", endNativeDrag);
+    const blurPointer = () => this.cancelGeometryPointer();
     globalThis.window?.addEventListener?.("blur", blurPointer);
     this.terminalMount.addEventListener("pointercancel", cancelPointer);
     this.terminalMount.addEventListener("lostpointercapture", cancelPointer);
@@ -1485,9 +1201,6 @@ export class WebHostSceneRuntime {
     });
 
     this.detachInputHandlers = () => {
-      document.removeEventListener?.("selectionchange", selectionChanged);
-      document.removeEventListener?.("pointerup", endNativeDrag);
-      document.removeEventListener?.("pointercancel", endNativeDrag);
       globalThis.window?.removeEventListener?.("blur", blurPointer);
       this.terminalMount.removeEventListener("pointercancel", cancelPointer);
       this.terminalMount.removeEventListener(
@@ -1507,12 +1220,11 @@ export class WebHostSceneRuntime {
 
   private resizeToMount(): void {
     if (this.disposed) return;
-    if (this.fontPending) return;
-    if (this.domGeometry) {
-      let snapshot: DomGeometrySnapshot | undefined;
+    if (this.geometry) {
+      let snapshot: CanvasGeometrySnapshot | undefined;
       this.geometryMeasurable = false;
       try {
-        snapshot = this.domGeometry.measure(this.currentStyle);
+        snapshot = this.geometry.measure(this.currentStyle);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (message !== this.geometryDiagnostic)
@@ -1524,9 +1236,8 @@ export class WebHostSceneRuntime {
         this.paintScheduler.setHeld(true);
         return;
       }
-      const previous = this.domGeometry.presented;
+      const previous = this.geometry.presented;
       const userTypographyChanged =
-        !this.stagedFontChange &&
         previous &&
         this.currentFrame &&
         (previous.cellWidth !== snapshot.cellWidth ||
@@ -1540,7 +1251,7 @@ export class WebHostSceneRuntime {
       this.surfaceCSSWidth = snapshot.content.width;
       this.surfaceCSSHeight = snapshot.content.height;
       try {
-        if (this.domGeometry.presented?.revision !== snapshot.revision)
+        if (this.geometry.presented?.revision !== snapshot.revision)
           this.cancelGeometryPointer();
         this.geometrySession.request(snapshot);
       } catch (error) {
@@ -1627,7 +1338,6 @@ export class WebHostSceneRuntime {
 
   private cancelGeometryPointer(): void {
     this.touchPan = undefined;
-    this.textInputPress = undefined;
     const id = this.capturedPointerId;
     const location = this.capturedPointerLocation;
     const revision = this.capturedPointerRevision;
@@ -1688,21 +1398,6 @@ export class WebHostSceneRuntime {
     const gridCSSWidth = Math.max(1, this.columns * this.cellWidth);
     const gridCSSHeight = Math.max(1, this.rows * this.cellHeight);
 
-    if (this.domSurfaceRoot) {
-      const last = this.lastDomSurfaceSize;
-      if (
-        last &&
-        last.width === gridCSSWidth &&
-        last.height === gridCSSHeight
-      ) {
-        return false;
-      }
-      this.lastDomSurfaceSize = { width: gridCSSWidth, height: gridCSSHeight };
-      this.domSurfaceRoot.style.width = `${gridCSSWidth}px`;
-      this.domSurfaceRoot.style.height = `${gridCSSHeight}px`;
-      return true;
-    }
-
     if (!this.canvas) {
       return false;
     }
@@ -1734,7 +1429,7 @@ export class WebHostSceneRuntime {
   }
 
   private measureCells(): void {
-    if (this.domGeometry) {
+    if (this.geometry) {
       return; // CSS geometry is measured by the shared controller.
     }
     const canvas = this.canvas ?? document.createElement("canvas");
@@ -1766,13 +1461,13 @@ export class WebHostSceneRuntime {
       this.cancelGeometryPointer();
     this.paintedViewportRevision = request.frame?.viewportRevision;
     this.paintedGeometryRevision = request.frame?.geometryRevision;
-    if (!this.domGeometry && request.frame) {
+    if (!this.geometry && request.frame) {
       this.currentFrame = request.frame;
       this.columns = Math.max(1, Math.round(request.frame.width));
       this.rows = Math.max(1, Math.round(request.frame.height));
     }
-    if (this.domGeometry?.pending) {
-      const pending = this.domGeometry.pending;
+    if (this.geometry?.pending) {
+      const pending = this.geometry.pending;
       if (!this.reprojecting) this.geometrySession.didPresent(request.frame);
       this.currentFrame = request.frame;
       const snapshot = Object.freeze({
@@ -1782,7 +1477,7 @@ export class WebHostSceneRuntime {
         columns: request.frame?.width ?? pending.columns,
         rows: request.frame?.height ?? pending.rows,
       });
-      this.domGeometry.present(snapshot);
+      this.geometry.present(snapshot);
       this.cellWidth = snapshot.cellWidth;
       this.cellHeight = snapshot.cellHeight;
       this.columns = Math.max(1, snapshot.columns);
@@ -1792,8 +1487,8 @@ export class WebHostSceneRuntime {
           inset: "auto",
           left: `${snapshot.content.offsetX}px`,
           top: `${snapshot.content.offsetY}px`,
-          width: `${this.canvas ? snapshot.content.width : this.columns * snapshot.cellWidth}px`,
-          height: `${this.canvas ? snapshot.content.height : this.rows * snapshot.cellHeight}px`,
+          width: `${snapshot.content.width}px`,
+          height: `${snapshot.content.height}px`,
         });
       }
     }
@@ -1806,11 +1501,6 @@ export class WebHostSceneRuntime {
       resized ? undefined : request.damage,
       request.recoveredImagePayloadIds,
     );
-    if (
-      request.frame?.paragraphs?.length &&
-      this.domGeometry?.enableParagraphs()
-    )
-      this.refreshGeometry();
     // Reported before the ARIA sidecar sync so the timestamp brackets the
     // visual paint alone; the sidecar is not part of the presented surface.
     this.syncTouchMoveListener?.(request.frame);
@@ -1823,18 +1513,14 @@ export class WebHostSceneRuntime {
       request.frame,
       request.accessibilityAnnouncements,
     );
-    this.domFocus?.present(
+    this.focusOverlay?.present(
       request.frame,
       this.surfaceMetrics(),
-      this.domGeometry?.presented?.content.offsetX,
-      this.domGeometry?.presented?.content.offsetY,
+      this.geometry?.presented?.content.offsetX,
+      this.geometry?.presented?.content.offsetY,
     );
-    if (this.domGeometry && !this.fontPending && !this.reprojecting) {
-      this.stagedFontChange = false;
+    if (this.geometry && !this.reprojecting) {
       this.finishGeometryWait();
-      const previous = this.activeFontResources;
-      this.activeFontResources = this.fontResources;
-      if (previous !== this.activeFontResources) previous?.dispose();
       this.terminalMount.removeAttribute("aria-busy");
     }
   }
@@ -1856,10 +1542,7 @@ export class WebHostSceneRuntime {
       },
       [...announcements],
       {
-        synchronizeFocus:
-          this.synchronizeAccessibilityFocus &&
-          !this.nativePointerGesture &&
-          !this.hasSurfaceSelection(),
+        synchronizeFocus: this.synchronizeAccessibilityFocus,
         epoch: frame.epoch,
         actionResponse: frame.accessibilityActionResponse,
         focusRequest: frame.accessibilityFocusRequest,
@@ -1867,37 +1550,39 @@ export class WebHostSceneRuntime {
     );
   }
 
-  private surfaceMetrics(): CanvasSurfaceMetrics {
+  private surfaceMetrics(): SurfaceMetrics {
     return {
       columns: this.columns,
       rows: this.rows,
       cellWidth: this.cellWidth,
       cellHeight: this.cellHeight,
       pixelScale: this.canvasScale,
-      style:
-        this.canvas && this.domGeometry?.presented
-          ? {
-              ...this.currentStyle,
-              fontSize: this.domGeometry.presented.fontSize,
-              fontFamily: this.domGeometry.presented.fontIdentity,
-            }
-          : this.currentStyle,
+      style: this.geometry?.presented
+        ? {
+            ...this.currentStyle,
+            fontSize: this.geometry.presented.fontSize,
+            fontFamily: this.geometry.presented.fontIdentity,
+          }
+        : this.currentStyle,
     };
   }
 
   private pointerMetrics(): PointerGeometryMetrics {
-    const domRect = this.domSurfaceRoot?.getBoundingClientRect?.();
-    const presented = this.domGeometry?.presented;
-    const columns = presented?.columns ?? this.columns;
-    const rows = presented?.rows ?? this.rows;
+    const presented = this.geometry?.presented;
+    // Pointer coordinates are in screen CSS pixels. The measured pitch is in
+    // local CSS pixels and must follow the embedding element's scale.
     return {
       rect:
-        this.surfaceElement?.getBoundingClientRect?.() ??
+        this.canvas?.getBoundingClientRect?.() ??
         this.terminalMount.getBoundingClientRect?.(),
-      cellWidth: domRect?.width ? domRect.width / columns : this.cellWidth,
-      cellHeight: domRect?.height ? domRect.height / rows : this.cellHeight,
-      columns,
-      rows,
+      cellWidth: presented
+        ? presented.cellWidth * presented.content.scaleX
+        : this.cellWidth,
+      cellHeight: presented
+        ? presented.cellHeight * presented.content.scaleY
+        : this.cellHeight,
+      columns: presented?.columns ?? this.columns,
+      rows: presented?.rows ?? this.rows,
     };
   }
 
@@ -1914,95 +1599,14 @@ export class WebHostSceneRuntime {
     });
   }
 
-  get geometrySnapshot(): DomGeometrySnapshot | undefined {
-    return this.domGeometry?.presented;
-  }
-
-  get fontStatus(): DomFontResult | undefined {
-    return this.fontResult;
-  }
-  get fontReady(): Promise<DomFontResult> | undefined {
-    return this.fontResources?.ready;
-  }
-
-  private loadDomFont(style: ResolvedWebHostTerminalStyle): void {
-    if (
-      typeof SWIFTTUI_WEB_RENDERER === "undefined" ||
-      SWIFTTUI_WEB_RENDERER === "dom"
-    ) {
-      if (this.fontResources !== this.activeFontResources)
-        this.fontResources?.dispose();
-      this.fontPending = true;
-      this.paintScheduler.setHeld(true);
-      this.terminalMount.setAttribute("aria-busy", "true");
-      if (!this.loadingFont) {
-        this.loadingFont = document.createElement("div");
-        this.loadingFont.setAttribute("role", "status");
-        this.loadingFont.textContent = "Loading display font…";
-        this.terminalMount.appendChild(this.loadingFont);
-      }
-      const resources = new DomFontResources(
-        this.terminalMount.ownerDocument ?? document,
-        style.fontFamily,
-        style.fontSize,
-        this.domFontOptions,
-      );
-      this.fontResources = resources;
-      void resources.ready
-        .then((result) => {
-          if (
-            this.disposed ||
-            resources !== this.fontResources ||
-            result.status === "disposed"
-          )
-            return;
-          this.fontResult = result;
-          this.fontPending = false;
-          this.loadingFont?.remove();
-          this.loadingFont = undefined;
-          this.terminalMount.removeAttribute("aria-busy");
-          this.currentStyle = { ...style, fontFamily: result.family };
-          this.applyStyle(this.currentStyle);
-          this.bridge?.updateRenderStyle(this.currentStyle);
-          if (result.diagnostic) this.writeOutput(`${result.diagnostic}\n`);
-          this.resizeToMount();
-        })
-        .catch((error) => {
-          if (this.disposed || resources !== this.fontResources) return;
-          this.fontPending = false;
-          this.writeOutput(`DOM font configuration failed: ${String(error)}\n`);
-        });
-    }
-  }
-
-  private isNativeLink(event: MouseEvent): boolean {
-    return (
-      this.rendererKind === "dom" &&
-      !!(event.target as Element | null)?.closest?.("a[data-surface-link]")
-    );
-  }
-
-  private hasSurfaceSelection(): boolean {
-    const selection = document.getSelection?.();
-    return (
-      selection?.isCollapsed === false &&
-      !!this.domSurfaceRoot?.contains(selection.anchorNode) &&
-      !!this.domSurfaceRoot?.contains(selection.focusNode)
-    );
-  }
-
-  private allowsNativeTextSelection(event: MouseEvent): boolean {
-    if (!this.domPainter || event.button > 0) return false;
-    const location = this.cellLocation(event);
-    return (
-      !!location && this.domPainter.allowsTextSelection(location.x, location.y)
-    );
+  get geometrySnapshot(): CanvasGeometrySnapshot | undefined {
+    return this.geometry?.presented;
   }
 
   private cellLocation(event: MouseEvent): CellLocation | undefined {
     if (this.awaitingConnectionFrame) return undefined;
     if (
-      this.domGeometry &&
+      this.geometry &&
       (!this.geometryMeasurable || !this.geometrySession.allowsPointer)
     )
       return undefined;
@@ -2012,7 +1616,7 @@ export class WebHostSceneRuntime {
   private rawCellLocation(event: MouseEvent): CellLocation | undefined {
     if (this.awaitingConnectionFrame) return undefined;
     if (
-      this.domGeometry &&
+      this.geometry &&
       (!this.geometryMeasurable || !this.geometrySession.allowsPointer)
     )
       return undefined;

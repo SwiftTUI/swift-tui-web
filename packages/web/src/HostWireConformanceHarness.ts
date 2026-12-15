@@ -6,17 +6,13 @@ import type {
   ConformanceStyleRun,
   WebConformanceRunner,
 } from "./ConformanceFixtureLoader.ts";
-import { DomSurfacePainter } from "./DomSurfacePainter.ts";
 import {
   type HostWireFrame,
   type HostWireResyncRequest,
   type HostWireStyle,
   WebHostOutputDecoder,
 } from "./HostWireTransport.ts";
-import {
-  canvasSurfacePainterConformanceControl,
-  domSurfacePainterConformanceControl,
-} from "./SurfacePainterConformanceControl.ts";
+import { canvasSurfacePainterConformanceControl } from "./SurfacePainterConformanceControl.ts";
 import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import { normalizeWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
@@ -42,7 +38,7 @@ export async function runWebConformanceFixture(
       `${fixture.entry.scenario}: runner ${runner} is not applicable`,
     );
   }
-  const environment = new HostWireConformanceEnvironment(runner);
+  const environment = new HostWireConformanceEnvironment();
   const observations: WebConformanceObservation[] = [];
   try {
     for (let index = 0; index < fixture.steps.length; index += 1) {
@@ -70,11 +66,6 @@ export async function runWebConformanceFixture(
           await environment.drainToQuiescence();
           break;
         case "decodeFailure":
-          if (runner !== "web-canvas") {
-            throw new Error(
-              `${fixture.entry.scenario}: decodeFailure requires web-canvas`,
-            );
-          }
           environment.addDecodePlan(step.id, step.outcomes);
           await environment.drainToQuiescence();
           break;
@@ -139,18 +130,12 @@ interface DecodePlan {
 
 class HostWireConformanceEnvironment {
   private decoder = new WebHostOutputDecoder();
-  private canvasPainter?: CanvasSurfacePainter;
-  private domPainter?: DomSurfacePainter;
+  private canvasPainter = this.makePainter();
   private currentFrame?: HostWireFrame;
   private readonly decodePlans = new Map<string, DecodePlan>();
   private readonly resyncRequests: HostWireResyncRequest[] = [];
   private redrawRequested = false;
   private fixtureFailure?: Error;
-  private fakeDOM?: FakeDOMInstallation;
-
-  constructor(private readonly runner: WebConformanceRunner) {
-    this.makePainter();
-  }
 
   emit(record: string): void {
     const decoded = this.decoder.feed(new TextEncoder().encode(record));
@@ -164,22 +149,15 @@ class HostWireConformanceEnvironment {
   }
 
   evictImages(ids: readonly string[]): void {
-    if (this.canvasPainter) {
-      canvasSurfacePainterConformanceControl(this.canvasPainter).evictImages(
-        ids,
-      );
-    } else {
-      if (this.domPainter) {
-        domSurfacePainterConformanceControl(this.domPainter).evictImages(ids);
-      }
-    }
+    canvasSurfacePainterConformanceControl(this.canvasPainter).evictImages(ids);
   }
 
   reconnect(): void {
     this.decoder = new WebHostOutputDecoder();
     this.currentFrame = undefined;
     this.redrawRequested = false;
-    this.makePainter();
+    this.canvasPainter.dispose();
+    this.canvasPainter = this.makePainter();
   }
 
   addDecodePlan(id: string, outcomes: Array<"failure" | "success">): void {
@@ -231,13 +209,9 @@ class HostWireConformanceEnvironment {
   observe(includesStyleRuns: boolean): WebConformanceObservation {
     const frame = this.currentFrame;
     const images = frame?.images ?? [];
-    const imagesVisible = this.canvasPainter
-      ? canvasSurfacePainterConformanceControl(
-          this.canvasPainter,
-        ).visibleImageIDs(images)
-      : this.domPainter
-        ? domSurfacePainterConformanceControl(this.domPainter).visibleImageIDs()
-        : [];
+    const imagesVisible = canvasSurfacePainterConformanceControl(
+      this.canvasPainter,
+    ).visibleImageIDs(images);
     return {
       rows: structuredRows(frame),
       imagesVisible,
@@ -251,50 +225,35 @@ class HostWireConformanceEnvironment {
   }
 
   dispose(): void {
-    this.fakeDOM?.restore();
-    this.fakeDOM = undefined;
+    this.canvasPainter.dispose();
   }
 
-  private makePainter(): void {
-    this.fakeDOM?.restore();
-    this.fakeDOM = undefined;
-    if (this.runner === "web-canvas") {
-      const painter = new CanvasSurfacePainter({
-        decodeImage: async (_payload, _format, imageID) => {
-          const plan = this.decodePlans.get(imageID);
-          if (!plan) {
-            return { imageID } as unknown as CanvasImageSource;
-          }
-          const outcome = plan.outcomes[plan.nextIndex];
-          if (outcome === undefined) {
-            this.fixtureFailure = new Error(
-              `unexpected decode attempt after plan exhaustion for ${imageID}`,
-            );
-            throw this.fixtureFailure;
-          }
-          plan.nextIndex += 1;
-          if (outcome === "failure") {
-            throw new Error(`planned decode failure for ${imageID}`);
-          }
+  private makePainter(): CanvasSurfacePainter {
+    const painter = new CanvasSurfacePainter({
+      decodeImage: async (_payload, _format, imageID) => {
+        const plan = this.decodePlans.get(imageID);
+        if (!plan) {
           return { imageID } as unknown as CanvasImageSource;
-        },
-        onImagePayloadMiss: (ids) => this.decoder.requestImagePayloads(ids),
-      });
-      painter.attach(fakeCanvas(new ConformanceCanvasContext()), () => {
-        this.redrawRequested = true;
-      });
-      this.canvasPainter = painter;
-      this.domPainter = undefined;
-      return;
-    }
-
-    this.fakeDOM = installFakeDOM();
-    const painter = new DomSurfacePainter({
+        }
+        const outcome = plan.outcomes[plan.nextIndex];
+        if (outcome === undefined) {
+          this.fixtureFailure = new Error(
+            `unexpected decode attempt after plan exhaustion for ${imageID}`,
+          );
+          throw this.fixtureFailure;
+        }
+        plan.nextIndex += 1;
+        if (outcome === "failure") {
+          throw new Error(`planned decode failure for ${imageID}`);
+        }
+        return { imageID } as unknown as CanvasImageSource;
+      },
       onImagePayloadMiss: (ids) => this.decoder.requestImagePayloads(ids),
     });
-    painter.attach(new FakeElement("div") as unknown as HTMLElement);
-    this.domPainter = painter;
-    this.canvasPainter = undefined;
+    painter.attach(fakeCanvas(new ConformanceCanvasContext()), () => {
+      this.redrawRequested = true;
+    });
+    return painter;
   }
 
   private presentCurrentFrame(): void {
@@ -311,21 +270,12 @@ class HostWireConformanceEnvironment {
       cellHeight: 18,
       style: normalizeWebHostTerminalStyle({}),
     };
-    if (this.canvasPainter) {
-      this.canvasPainter.paint(
-        metrics,
-        frame,
-        frame.damage,
-        recoveredImagePayloadIDs,
-      );
-    } else {
-      this.domPainter?.paint(
-        metrics,
-        frame,
-        frame.damage,
-        recoveredImagePayloadIDs,
-      );
-    }
+    this.canvasPainter.paint(
+      metrics,
+      frame,
+      frame.damage,
+      recoveredImagePayloadIDs,
+    );
   }
 
   private collectResyncRequests(): void {
@@ -452,119 +402,4 @@ class ConformanceCanvasContext {
   quadraticCurveTo(): void {}
   setLineDash(): void {}
   drawImage(): void {}
-}
-
-interface FakeDOMInstallation {
-  restore(): void;
-}
-
-function installFakeDOM(): FakeDOMInstallation {
-  const previousDocument = globalThis.document;
-  globalThis.document = {
-    createElement: (tagName: string) =>
-      tagName === "canvas" ? new FakeCanvasElement() : new FakeElement(tagName),
-    // The DOM painter ends every row but the last with a newline text node,
-    // so a multirow frame needs this standard method.
-    createTextNode: (text: string) =>
-      Object.assign(new FakeElement("#text"), { textContent: text }),
-  } as unknown as Document;
-  return {
-    restore: () => {
-      globalThis.document = previousDocument;
-    },
-  };
-}
-
-class FakeStyle {
-  [key: string]: unknown;
-}
-
-class FakeElement {
-  readonly style = new FakeStyle() as unknown as CSSStyleDeclaration;
-  children: FakeElement[] = [];
-  parent?: FakeElement;
-  className = "";
-  textContent = "";
-  private readonly attributes = new Map<string, string>();
-
-  constructor(readonly tagName: string) {
-    this.tagName = tagName.toUpperCase();
-  }
-
-  getBoundingClientRect() {
-    return {
-      width:
-        Number.parseFloat(this.style.width) ||
-        this.textContent.length *
-          (8 + (Number.parseFloat(this.style.letterSpacing) || 0)),
-    };
-  }
-
-  appendChild(child: FakeElement): FakeElement {
-    child.parent = this;
-    this.children.push(child);
-    return child;
-  }
-
-  insertBefore(child: FakeElement, before: FakeElement | null): FakeElement {
-    child.remove();
-    child.parent = this;
-    this.children.splice(
-      before ? this.children.indexOf(before) : this.children.length,
-      0,
-      child,
-    );
-    return child;
-  }
-
-  replaceChildren(...children: FakeElement[]): void {
-    for (const child of children) {
-      child.parent = this;
-    }
-    this.children.splice(0, this.children.length, ...children);
-  }
-
-  remove(): void {
-    const siblings = this.parent?.children;
-    if (!siblings) {
-      return;
-    }
-    const index = siblings.indexOf(this);
-    if (index >= 0) {
-      siblings.splice(index, 1);
-    }
-  }
-
-  setAttribute(name: string, value: string): void {
-    this.attributes.set(name, value);
-  }
-
-  getAttribute(name: string): string | null {
-    return this.attributes.get(name) ?? null;
-  }
-  removeAttribute(name: string): void {
-    this.attributes.delete(name);
-  }
-}
-
-class FakeCanvasElement extends FakeElement {
-  constructor() {
-    super("canvas");
-  }
-
-  getContext(
-    contextID: string,
-  ):
-    | { font: string; measureText(text: string): { width: number } }
-    | undefined {
-    if (contextID !== "2d") {
-      return undefined;
-    }
-    return {
-      font: "",
-      measureText: (text) => ({
-        width: Math.max(1, Array.from(text).length) * 8,
-      }),
-    };
-  }
 }

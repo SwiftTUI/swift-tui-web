@@ -1,5 +1,4 @@
 import type {
-  DomSurfacePainterOptions,
   WebHostImagePayloadRequestHandler,
   WebHostSceneBridge,
 } from "../dist/index.js";
@@ -23,10 +22,6 @@ const legacyCanvasDecodeOptions: CanvasSurfacePainterOptions = {
 
 const IDAwareCanvasDecodeOptions: CanvasSurfacePainterOptions = {
   decodeImage: async (_payload, _format, _imageID) => ({}) as CanvasImageSource,
-};
-
-const domOptions: DomSurfacePainterOptions = {
-  onImagePayloadMiss: (ids) => requests.push([...ids]),
 };
 
 const bridgeHandler: NonNullable<WebHostSceneBridge["requestImagePayloads"]> = (
@@ -64,7 +59,6 @@ void [
   canvasOptions,
   legacyCanvasDecodeOptions,
   IDAwareCanvasDecodeOptions,
-  domOptions,
   bridgeHandler,
   requestImagePayloads,
 ];

@@ -6,9 +6,13 @@ import {
   buildBrowserBundle,
   buildSwiftTUIWebApp,
   generateSceneManifest,
-  parseWebRenderer,
-  type WasmBuildConfiguration,
 } from "./index.ts";
+
+import {
+  assertAppExecutable,
+  parseFlags,
+  parseWasmBuildConfiguration,
+} from "./src/build/cliOptions.ts";
 
 void runCli(process.argv.slice(2));
 
@@ -17,7 +21,6 @@ async function runCli(argv: string[]): Promise<void> {
   const flags = parseFlags(argv.slice(1));
   const packagePath = resolve(flags["package-path"] ?? "../../");
   const distPath = resolve(flags["dist"] ?? "./dist");
-  const renderer = parseWebRenderer(flags.renderer);
   const appExecutable =
     flags.app ?? flags.product ?? flags["app-product"] ?? "";
   const configuration = parseWasmBuildConfiguration(
@@ -26,7 +29,7 @@ async function runCli(argv: string[]): Promise<void> {
 
   switch (command) {
     case "build:web":
-      await buildBrowserBundle({ outputDirectory: distPath, renderer });
+      await buildBrowserBundle({ outputDirectory: distPath });
       return;
     case "build:manifest":
       assertAppExecutable(appExecutable);
@@ -48,7 +51,6 @@ async function runCli(argv: string[]): Promise<void> {
     case "build":
       assertAppExecutable(appExecutable);
       await buildSwiftTUIWebApp({
-        renderer,
         configuration,
         packagePath,
         outputDirectory: distPath,
@@ -57,46 +59,5 @@ async function runCli(argv: string[]): Promise<void> {
       return;
     default:
       throw new Error(`unknown command: ${command}`);
-  }
-}
-
-function parseFlags(argv: string[]): Record<string, string> {
-  const flags: Record<string, string> = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const value = argv[index];
-    if (!value.startsWith("--")) {
-      continue;
-    }
-    const equalsIndex = value.indexOf("=");
-    if (equalsIndex !== -1) {
-      flags[value.slice(2, equalsIndex)] = value.slice(equalsIndex + 1);
-      continue;
-    }
-    const name = value.slice(2);
-    const next = argv[index + 1];
-    if (next && !next.startsWith("--")) {
-      flags[name] = next;
-      index += 1;
-    } else {
-      flags[name] = "true";
-    }
-  }
-  return flags;
-}
-
-function parseWasmBuildConfiguration(value: string): WasmBuildConfiguration {
-  switch (value) {
-    case "debug":
-      return "debug";
-    case "release":
-      return "release";
-    default:
-      throw new Error(`unsupported wasm build configuration: ${value}`);
-  }
-}
-
-function assertAppExecutable(value: string): asserts value is string {
-  if (!value) {
-    throw new Error("missing --app or --product flag");
   }
 }

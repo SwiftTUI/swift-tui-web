@@ -315,748 +315,726 @@ test("unchanged frames preserve navigation past a field and reconcile rejected f
   await expect(disabled).toBeFocused();
 });
 
-for (const renderer of ["canvas", "dom"]) {
-  test(`${renderer} assistive bounds match scene coordinates through nested and hidden parents`, async ({
-    page,
-  }) => {
-    await page.goto(`/health?renderer=${renderer}`);
-    await page.addScriptTag({
-      url: "/accessibility-actions.js",
-      type: "module",
-    });
-    await page.waitForFunction(
-      () => window.accessibilityActions?.metrics.cellWidth > 0,
+test("canvas assistive bounds match scene coordinates through nested and hidden parents", async ({
+  page,
+}) => {
+  await page.goto("/health");
+  await page.addScriptTag({
+    url: "/accessibility-actions.js",
+    type: "module",
+  });
+  await page.waitForFunction(
+    () => window.accessibilityActions?.metrics.cellWidth > 0,
+  );
+  const group: HostWireAccessibilityNode = {
+    id: "group",
+    parentId: "root",
+    role: "group",
+    rect: [7, 3, 25, 8],
+  };
+  const nested: HostWireAccessibilityNode[] = [
+    { id: "root", role: "group", rect: [3, 2, 35, 10] },
+    group,
+    ...nodes.map((node, index) => ({
+      ...node,
+      parentId: "group",
+      isFocused: node.id === "button",
+      rect: [9, 4 + index, 10, 1] as [number, number, number, number],
+    })),
+    {
+      id: "editor",
+      parentId: "group",
+      role: "textEditor",
+      label: "Notes",
+      actionTarget: "6:editor",
+      actions: ["focus", "setValue"],
+      rect: [9, 9, 10, 2],
+    },
+  ];
+  const assertBounds = async () => {
+    const surface = await page.locator(".webhost-scene__surface").boundingBox();
+    if (!surface) throw new Error("Missing painted surface bounds");
+    const metrics = await page.evaluate(
+      () => window.accessibilityActions.metrics,
     );
-    const group: HostWireAccessibilityNode = {
-      id: "group",
-      parentId: "root",
-      role: "group",
-      rect: [7, 3, 25, 8],
-    };
-    const nested: HostWireAccessibilityNode[] = [
-      { id: "root", role: "group", rect: [3, 2, 35, 10] },
-      group,
-      ...nodes.map((node, index) => ({
-        ...node,
-        parentId: "group",
-        isFocused: node.id === "button",
-        rect: [9, 4 + index, 10, 1] as [number, number, number, number],
-      })),
-      {
-        id: "editor",
-        parentId: "group",
-        role: "textEditor",
-        label: "Notes",
-        actionTarget: "6:editor",
-        actions: ["focus", "setValue"],
-        rect: [9, 9, 10, 2],
-      },
-    ];
-    const assertBounds = async () => {
-      const surface = await page
-        .locator(".webhost-scene__surface")
+    for (const node of nested.filter((node) => !node.hidden)) {
+      const box = await page
+        .locator(`[data-accessibility-id="${node.id}"]`)
         .boundingBox();
-      if (!surface) throw new Error("Missing painted surface bounds");
-      const metrics = await page.evaluate(
-        () => window.accessibilityActions.metrics,
+      if (!box) throw new Error(`Missing semantic bounds for ${node.id}`);
+      expect(box.x, `${node.id} x`).toBeCloseTo(
+        surface.x + node.rect[0] * metrics.cellWidth,
+        1,
       );
-      for (const node of nested.filter((node) => !node.hidden)) {
-        const box = await page
-          .locator(`[data-accessibility-id="${node.id}"]`)
-          .boundingBox();
-        if (!box) throw new Error(`Missing semantic bounds for ${node.id}`);
-        expect(box.x, `${node.id} x`).toBeCloseTo(
-          surface.x + node.rect[0] * metrics.cellWidth,
-          1,
-        );
-        expect(box.y, `${node.id} y`).toBeCloseTo(
-          surface.y + node.rect[1] * metrics.cellHeight,
-          1,
-        );
-        expect(box.width, `${node.id} width`).toBeCloseTo(
-          node.rect[2] * metrics.cellWidth,
-          1,
-        );
-        expect(box.height, `${node.id} height`).toBeCloseTo(
-          node.rect[3] * metrics.cellHeight,
-          1,
-        );
-      }
-    };
-    await present(page, nested);
-    await assertBounds();
-    const tree = page.locator(".webhost-scene__accessibility-tree");
-    const projection = await page
-      .locator(
-        renderer === "dom"
-          ? ".webhost-scene__surface"
-          : ".webhost-scene__terminal",
-      )
-      .boundingBox();
-    expect(await tree.boundingBox()).toEqual(projection);
-    await expect(tree).toHaveCSS("clip-path", "none");
-    await expect(tree).toHaveCSS("overflow", "visible");
-    const button = page.getByRole("button", { name: "Increment" });
-    await button.focus();
-    await button.press("Enter");
-    expect((await records(page)).at(-1)).toContain("1%3Abutton:activate");
-    // The invisible semantic overlay must not intercept painted-surface clicks.
-    expect(
-      await button.evaluate((element) => {
-        const box = element.getBoundingClientRect();
-        return !!document
-          .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
-          ?.closest(".webhost-scene__surface");
-      }),
-    ).toBe(true);
-    // Moving an ancestor must not add its offset to scene-space child bounds.
-    group.rect = [5, 1, 25, 8];
-    await present(page, nested);
-    await assertBounds();
-    // A child reparented past a hidden node keeps the same scene-space origin.
-    group.hidden = true;
-    await present(page, nested);
-    await assertBounds();
-    await expect(button).toBeFocused();
-  });
-}
-
-for (const renderer of ["canvas", "dom"]) {
-  test(`${renderer} widget properties update in place and resolve only current scene relationships`, async ({
-    page,
-  }) => {
-    await page.goto(`/health?renderer=${renderer}`);
-    await page.addScriptTag({
-      url: "/accessibility-actions.js",
-      type: "module",
-    });
-    await page.waitForFunction(() => !!window.accessibilityActions);
-    const related: HostWireAccessibilityNode[] = [
-      {
-        id: "label/é",
-        role: "group",
-        label: "Authored name",
-        rect: [0, 1, 20, 1],
-      },
-      // These IDs collided in the former DOM ID encoding.
-      {
-        id: "label-2f-é",
-        role: "group",
-        label: "Other name",
-        rect: [0, 2, 20, 1],
-      },
-      {
-        id: "help",
-        role: "group",
-        label: "Helpful description",
-        rect: [0, 3, 20, 1],
-      },
-      {
-        id: "error",
-        role: "group",
-        label: "Correct this",
-        rect: [0, 4, 20, 1],
-      },
-      {
-        id: "hidden",
-        role: "group",
-        label: "Private",
-        hidden: true,
-        rect: [0, 5, 20, 1],
-      },
-    ];
-    const field: HostWireAccessibilityNode = {
-      ...nodes[3]!,
-      properties: {
-        selected: false,
-        expanded: true,
-        required: true,
-        invalid: true,
-        busy: true,
-        readOnly: true,
-        description: "Detailed help",
-        language: "fr",
-        positionInSet: 2,
-        setSize: 5,
-        labelledBy: ["label/é"],
-        describedBy: ["help", "missing", "hidden", "text", "help"],
-        errorMessage: ["error"],
-        controls: ["help"],
-        flowTo: ["error"],
-        activeDescendant: "help",
-      },
-    };
-    await present(page, [field, ...related]);
-    const input = page.locator('[data-accessibility-id="text"]');
-    await expect(input).toHaveAccessibleName("Authored name");
-    await expect(input).toHaveAttribute("aria-selected", "false");
-    await expect(input).toHaveAttribute("aria-expanded", "true");
-    await expect(input).toHaveAttribute("aria-required", "true");
-    await expect(input).toHaveAttribute("aria-invalid", "true");
-    await expect(input).toHaveAttribute("aria-busy", "true");
-    await expect(input).toHaveAttribute("aria-readonly", "true");
-    await expect(input).toHaveAttribute("lang", "fr");
-    await expect(input).toHaveAttribute("aria-posinset", "2");
-    await expect(input).toHaveAttribute("aria-setsize", "5");
-    const helpID = await page
-      .locator('[data-accessibility-id="help"]')
-      .getAttribute("id");
-    await expect(input).toHaveAttribute("aria-describedby", helpID!);
-    const ids = await page
-      .locator("[data-accessibility-id]")
-      .evaluateAll((elements) => elements.map((e) => e.id));
-    expect(new Set(ids).size).toBe(ids.length);
-    await input.focus();
-    const url = page.url();
-    await input.press("Backspace");
-    expect(page.url()).toBe(url);
-    await input.evaluate((element) => {
-      (element as HTMLInputElement).value = "rejected";
-      element.dispatchEvent(new Event("input", { bubbles: true }));
-      (element as HTMLElement).dataset.retained = "yes";
-    });
-    expect((await records(page)).filter((r) => r.includes("setValue"))).toEqual(
-      [],
-    );
-    await present(page, [{ ...field, properties: undefined }, ...related]);
-    await expect(input).toHaveAttribute("data-retained", "yes");
-    await expect(input).toHaveAccessibleName("Name");
-    for (const name of [
-      "aria-selected",
-      "aria-expanded",
-      "aria-required",
-      "aria-invalid",
-      "aria-busy",
-      "aria-readonly",
-      "lang",
-      "aria-posinset",
-      "aria-setsize",
-      "aria-labelledby",
-      "aria-describedby",
-      "aria-errormessage",
-      "aria-controls",
-      "aria-flowto",
-      "aria-activedescendant",
-    ]) {
-      expect(await input.getAttribute(name)).toBeNull();
+      expect(box.y, `${node.id} y`).toBeCloseTo(
+        surface.y + node.rect[1] * metrics.cellHeight,
+        1,
+      );
+      expect(box.width, `${node.id} width`).toBeCloseTo(
+        node.rect[2] * metrics.cellWidth,
+        1,
+      );
+      expect(box.height, `${node.id} height`).toBeCloseTo(
+        node.rect[3] * metrics.cellHeight,
+        1,
+      );
     }
-    expect(await input.evaluate((e) => (e as HTMLInputElement).readOnly)).toBe(
-      false,
-    );
-    await present(page, [field]);
-    expect(await input.getAttribute("aria-describedby")).toBeNull();
-    expect(await input.getAttribute("aria-labelledby")).toBeNull();
+  };
+  await present(page, nested);
+  await assertBounds();
+  const tree = page.locator(".webhost-scene__accessibility-tree");
+  const projection = await page
+    .locator(".webhost-scene__terminal")
+    .boundingBox();
+  expect(await tree.boundingBox()).toEqual(projection);
+  await expect(tree).toHaveCSS("clip-path", "none");
+  await expect(tree).toHaveCSS("overflow", "visible");
+  const button = page.getByRole("button", { name: "Increment" });
+  await button.focus();
+  await button.press("Enter");
+  expect((await records(page)).at(-1)).toContain("1%3Abutton:activate");
+  // The invisible semantic overlay must not intercept painted-surface clicks.
+  expect(
+    await button.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return !!document
+        .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+        ?.closest(".webhost-scene__surface");
+    }),
+  ).toBe(true);
+  // Moving an ancestor must not add its offset to scene-space child bounds.
+  group.rect = [5, 1, 25, 8];
+  await present(page, nested);
+  await assertBounds();
+  // A child reparented past a hidden node keeps the same scene-space origin.
+  group.hidden = true;
+  await present(page, nested);
+  await assertBounds();
+  await expect(button).toBeFocused();
+});
+
+test("canvas widget properties update in place and resolve only current scene relationships", async ({
+  page,
+}) => {
+  await page.goto("/health");
+  await page.addScriptTag({
+    url: "/accessibility-actions.js",
+    type: "module",
   });
-
-  test(`${renderer} authored reading and table structure retains one element per identity`, async ({
-    page,
-  }) => {
-    await page.goto(`/health?renderer=${renderer}`);
-    await page.addScriptTag({
-      url: "/accessibility-actions.js",
-      type: "module",
-    });
-    await page.waitForFunction(() => !!window.accessibilityActions);
-    const reading: HostWireAccessibilityNode[] = [
-      {
-        id: "title",
-        role: "group",
-        label: "Results",
-        rect: [0, 0, 20, 1],
-        properties: { headingLevel: 3 },
-      },
-      {
-        id: "paragraph",
-        role: "group",
-        label: "Bonjour le monde.",
-        rect: [0, 1, 20, 2],
-        properties: { textKind: "paragraph", language: "fr" },
-      },
-      {
-        id: "table",
-        role: "table",
-        rect: [0, 3, 20, 5],
-        properties: { rowCount: 10, columnCount: 4 },
-      },
-      {
-        id: "row",
-        parentId: "table",
-        role: "tableRow",
-        rect: [0, 3, 20, 1],
-        properties: { rowIndex: 2 },
-      },
-      {
-        id: "cell",
-        parentId: "row",
-        role: "columnHeader",
-        label: "Score",
-        rect: [0, 3, 10, 1],
-        properties: {
-          columnIndex: 3,
-          rowSpan: 2,
-          columnSpan: 1,
-          sort: "descending",
-        },
-      },
-    ];
-    await present(page, reading);
-    await expect(
-      page.getByRole("heading", { name: "Results", level: 3 }),
-    ).toHaveCount(1);
-    const paragraph = page.getByRole("paragraph");
-    await expect(paragraph).toHaveText("Bonjour le monde.");
-    expect(await paragraph.getAttribute("aria-label")).toBeNull();
-    await expect(page.getByRole("table")).toHaveAttribute(
-      "aria-rowcount",
-      "10",
-    );
-    await expect(page.getByRole("table")).toHaveAttribute("aria-colcount", "4");
-    await expect(page.getByRole("row")).toHaveAttribute("aria-rowindex", "2");
-    const cell = page.getByRole("columnheader", { name: "Score" });
-    await expect(cell).toHaveAttribute("aria-colindex", "3");
-    await expect(cell).toHaveAttribute("aria-rowspan", "2");
-    await expect(cell).toHaveAttribute("aria-colspan", "1");
-    await expect(cell).toHaveAttribute("aria-sort", "descending");
-    await present(
-      page,
-      reading.map((node) =>
-        node.id === "paragraph" ? { ...node, label: "Au revoir." } : node,
-      ),
-    );
-    await expect(paragraph).toHaveText("Au revoir.");
-    await expect(
-      page.locator('[data-accessibility-id="paragraph"]'),
-    ).toHaveCount(1);
-    await present(
-      page,
-      reading.map((node) => ({ ...node, properties: undefined })),
-    );
-    await expect(page.getByRole("paragraph")).toHaveCount(0);
-    expect(
-      await page.locator('[data-accessibility-id="paragraph"]').textContent(),
-    ).toBe("");
-  });
-}
-
-for (const renderer of ["canvas", "dom"]) {
-  for (const pattern of ["menu", "list", "radioGroup", "segmented"] as const) {
-    test(`${renderer} ${pattern} picker keeps typed choices and native focus`, async ({
-      page,
-    }) => {
-      await page.goto(`/health?renderer=${renderer}`);
-      await page.addScriptTag({
-        url: "/accessibility-actions.js",
-        type: "module",
-      });
-      await page.waitForFunction(() => !!window.accessibilityActions);
-      const picker: HostWireAccessibilityNode = {
-        id: "picker",
-        actionTarget: "8:picker",
-        role: "picker",
-        label: "Mode",
-        rect: [0, 0, 24, 6],
-        actions: ["focus", "setValue"],
-        value: { type: "text", value: "one" },
-        selection: {
-          pattern,
-          options: [
-            { id: "one", label: "One", isEnabled: true },
-            { id: "two", label: "Two", isEnabled: true },
-            { id: "three", label: "Unavailable", isEnabled: false },
-          ],
-        },
-      };
-      await present(page, [
-        picker,
-        { ...nodes[0], id: "after", rect: [0, 7, 10, 1] },
-      ]);
-      const radio = pattern === "radioGroup" || pattern === "segmented";
-      const control = radio
-        ? page.getByRole("radio", { name: "Two", exact: true })
-        : page.getByRole(pattern === "menu" ? "combobox" : "listbox", {
-            name: "Mode",
-          });
-      if (radio) {
-        await page.getByRole("radio", { name: "One", exact: true }).focus();
-        await page
-          .getByRole("radio", { name: "One", exact: true })
-          .press("ArrowRight");
-        await expect(control).toBeChecked();
-      } else {
-        await control.focus();
-        await control.selectOption("two");
-        await expect(control).toHaveValue("two");
-      }
-      const sent = await records(page);
-      expect(
-        sent.filter((record) => record.includes(":setValue:")),
-      ).toHaveLength(1);
-      expect(sent.find((record) => record.includes(":setValue:"))).toContain(
-        ":setValue:text:two",
-      );
-      const requestID = sent
-        .find((record) => record.includes(":setValue:"))!
-        .split(":")[1];
-      // A frame before the action acknowledgement cannot roll back native selection.
-      await present(page, [picker]);
-      if (radio) await expect(control).toBeChecked();
-      else await expect(control).toHaveValue("two");
-      picker.value = { type: "text", value: "two" };
-      picker.isFocused = true;
-      await present(page, [picker], {
-        requestID,
-        target: picker.actionTarget!,
-        result: "accepted",
-      });
-      await expect(control).toBeFocused();
-      const disabled = page.getByRole(radio ? "radio" : "option", {
-        name: "Unavailable",
-      });
-      await expect(disabled).toBeDisabled();
-      // Reorder and relabel without replacing the selected DOM choice.
-      const handle = await control.elementHandle();
-      picker.selection!.options = [
-        picker.selection!.options[1],
-        picker.selection!.options[0],
-      ];
-      await present(page, [picker]);
-      expect(await control.evaluate((node, old) => node === old, handle)).toBe(
-        true,
-      );
-      await expect(control).toBeFocused();
-      picker.selection!.options = picker.selection!.options.filter(
-        (option) => option.id !== "two",
-      );
-      picker.value = { type: "text", value: "one" };
-      await present(page, [picker]);
-      if (radio)
-        await expect(
-          page.getByRole("radio", { name: "One", exact: true }),
-        ).toBeFocused();
-      else await expect(control).toHaveValue("one");
-      expect(
-        (await records(page)).filter((record) => record.includes(":setValue:")),
-      ).toHaveLength(1);
-    });
-  }
-}
-
-for (const renderer of ["canvas", "dom"]) {
-  for (const pattern of ["radioGroup", "segmented"] as const) {
-    test(`${renderer} ${pattern} options use placed bounds and own pointer activation`, async ({
-      page,
-    }) => {
-      await page.goto(`/health?renderer=${renderer}`);
-      await page.addScriptTag({
-        url: "/accessibility-actions.js",
-        type: "module",
-      });
-      await page.waitForFunction(() => !!window.accessibilityActions);
-      const picker: HostWireAccessibilityNode = {
-        id: "placed-picker",
-        parentId: "container",
-        actionTarget: "9:placed-picker",
-        role: "picker",
-        label: "Placed choices",
-        rect: [5, 2, 24, 7],
-        actions: ["focus", "setValue"],
-        value: { type: "text", value: "first" },
-        selection: {
-          pattern,
-          options: [
-            {
-              id: "first",
-              label: "First",
-              isEnabled: true,
-              rect: [6, 4, 4, 1],
-            },
-            {
-              id: "second",
-              label: "Second",
-              isEnabled: true,
-              rect: pattern === "radioGroup" ? [6, 5, 20, 1] : [11, 4, 15, 1],
-            },
-            {
-              id: "disabled",
-              label: "Unavailable",
-              isEnabled: false,
-              rect: [6, 6, 20, 1],
-            },
-          ],
-        },
-      };
-      const container: HostWireAccessibilityNode = {
-        id: "container",
-        role: "group",
-        rect: [3, 1, 30, 10],
-      };
-      await present(page, [container, picker]);
-      const owner = page.getByRole("radiogroup", { name: "Placed choices" });
-      const first = page.getByRole("radio", { name: "First", exact: true });
-      const second = page.getByRole("radio", { name: "Second", exact: true });
-      const assertBounds = async () => {
-        const ownerBox = (await owner.boundingBox())!;
-        for (const option of picker.selection!.options) {
-          const box = (await page
-            .getByRole("radio", { name: option.label, exact: true })
-            .boundingBox())!;
-          const [x, y, width, height] = option.rect!;
-          expect(box.x).toBeCloseTo(
-            ownerBox.x +
-              ((x - picker.rect[0]) * ownerBox.width) / picker.rect[2],
-            0,
-          );
-          expect(box.y).toBeCloseTo(
-            ownerBox.y +
-              ((y - picker.rect[1]) * ownerBox.height) / picker.rect[3],
-            0,
-          );
-          expect(box.width).toBeCloseTo(
-            (width * ownerBox.width) / picker.rect[2],
-            0,
-          );
-          expect(box.height).toBeCloseTo(
-            (height * ownerBox.height) / picker.rect[3],
-            0,
-          );
-        }
-      };
-      await assertBounds();
-      await second.click();
-      await expect(second).toBeChecked();
-      expect(
-        (await records(page)).filter((r) => r.includes(":setValue:")),
-      ).toHaveLength(1);
-      await second.click();
-      expect(
-        (await records(page)).filter((r) => r.includes(":setValue:")),
-      ).toHaveLength(1);
-      const unavailable = (await page
-        .getByRole("radio", { name: "Unavailable" })
-        .boundingBox())!;
-      await page.mouse.click(
-        unavailable.x + unavailable.width / 2,
-        unavailable.y + unavailable.height / 2,
-      );
-      await expect(second).toBeChecked();
-      expect(
-        (await records(page)).filter((r) => r.includes(":setValue:")),
-      ).toHaveLength(1);
-      expect(
-        await page.evaluate(() =>
-          window.accessibilityActions.inputRecords.filter((r) =>
-            r.startsWith("\u001epointer:"),
-          ),
-        ),
-      ).toEqual([]);
-      // A later layout moves the same choices. Bounds must not be cached by ID.
-      picker.rect[1]++;
-      for (const option of picker.selection!.options) option.rect![1]++;
-      await present(page, [container, picker]);
-      await assertBounds();
-      await first.focus();
-      await first.press("Space");
-      await expect(first).toBeChecked();
-      expect(
-        (await records(page)).filter((r) => r.includes(":setValue:")),
-      ).toHaveLength(2);
-    });
-  }
-}
-
-for (const renderer of ["canvas", "dom"]) {
-  test(`${renderer} links retain destinations and activation uses one typed route`, async ({
-    page,
-  }) => {
-    await page.goto(`/health?renderer=${renderer}`);
-    await page.addScriptTag({
-      url: "/accessibility-actions.js",
-      type: "module",
-    });
-    await page.waitForFunction(() => !!window.accessibilityActions);
-    const link: HostWireAccessibilityNode = {
-      id: "guide",
-      actionTarget: "1:guide",
-      role: "link",
-      label: "Guide",
-      rect: [1, 1, 12, 1],
-      actions: ["focus", "activate"],
-      value: { type: "text", value: "https://example.com/guide" },
-    };
-    const pair: HostWireAccessibilityNode = {
-      id: "name",
+  await page.waitForFunction(() => !!window.accessibilityActions);
+  const related: HostWireAccessibilityNode[] = [
+    {
+      id: "label/é",
       role: "group",
-      label: "Full name",
-      rect: [1, 3, 20, 1],
+      label: "Authored name",
+      rect: [0, 1, 20, 1],
+    },
+    // These IDs collided in the former DOM ID encoding.
+    {
+      id: "label-2f-é",
+      role: "group",
+      label: "Other name",
+      rect: [0, 2, 20, 1],
+    },
+    {
+      id: "help",
+      role: "group",
+      label: "Helpful description",
+      rect: [0, 3, 20, 1],
+    },
+    {
+      id: "error",
+      role: "group",
+      label: "Correct this",
+      rect: [0, 4, 20, 1],
+    },
+    {
+      id: "hidden",
+      role: "group",
+      label: "Private",
+      hidden: true,
+      rect: [0, 5, 20, 1],
+    },
+  ];
+  const field: HostWireAccessibilityNode = {
+    ...nodes[3]!,
+    properties: {
+      selected: false,
+      expanded: true,
+      required: true,
+      invalid: true,
+      busy: true,
+      readOnly: true,
+      description: "Detailed help",
+      language: "fr",
+      positionInSet: 2,
+      setSize: 5,
+      labelledBy: ["label/é"],
+      describedBy: ["help", "missing", "hidden", "text", "help"],
+      errorMessage: ["error"],
+      controls: ["help"],
+      flowTo: ["error"],
+      activeDescendant: "help",
+    },
+  };
+  await present(page, [field, ...related]);
+  const input = page.locator('[data-accessibility-id="text"]');
+  await expect(input).toHaveAccessibleName("Authored name");
+  await expect(input).toHaveAttribute("aria-selected", "false");
+  await expect(input).toHaveAttribute("aria-expanded", "true");
+  await expect(input).toHaveAttribute("aria-required", "true");
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(input).toHaveAttribute("aria-busy", "true");
+  await expect(input).toHaveAttribute("aria-readonly", "true");
+  await expect(input).toHaveAttribute("lang", "fr");
+  await expect(input).toHaveAttribute("aria-posinset", "2");
+  await expect(input).toHaveAttribute("aria-setsize", "5");
+  const helpID = await page
+    .locator('[data-accessibility-id="help"]')
+    .getAttribute("id");
+  await expect(input).toHaveAttribute("aria-describedby", helpID!);
+  const ids = await page
+    .locator("[data-accessibility-id]")
+    .evaluateAll((elements) => elements.map((e) => e.id));
+  expect(new Set(ids).size).toBe(ids.length);
+  await input.focus();
+  const url = page.url();
+  await input.press("Backspace");
+  expect(page.url()).toBe(url);
+  await input.evaluate((element) => {
+    (element as HTMLInputElement).value = "rejected";
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    (element as HTMLElement).dataset.retained = "yes";
+  });
+  expect((await records(page)).filter((r) => r.includes("setValue"))).toEqual(
+    [],
+  );
+  await present(page, [{ ...field, properties: undefined }, ...related]);
+  await expect(input).toHaveAttribute("data-retained", "yes");
+  await expect(input).toHaveAccessibleName("Name");
+  for (const name of [
+    "aria-selected",
+    "aria-expanded",
+    "aria-required",
+    "aria-invalid",
+    "aria-busy",
+    "aria-readonly",
+    "lang",
+    "aria-posinset",
+    "aria-setsize",
+    "aria-labelledby",
+    "aria-describedby",
+    "aria-errormessage",
+    "aria-controls",
+    "aria-flowto",
+    "aria-activedescendant",
+  ]) {
+    expect(await input.getAttribute(name)).toBeNull();
+  }
+  expect(await input.evaluate((e) => (e as HTMLInputElement).readOnly)).toBe(
+    false,
+  );
+  await present(page, [field]);
+  expect(await input.getAttribute("aria-describedby")).toBeNull();
+  expect(await input.getAttribute("aria-labelledby")).toBeNull();
+});
+
+test("canvas authored reading and table structure retains one element per identity", async ({
+  page,
+}) => {
+  await page.goto("/health");
+  await page.addScriptTag({
+    url: "/accessibility-actions.js",
+    type: "module",
+  });
+  await page.waitForFunction(() => !!window.accessibilityActions);
+  const reading: HostWireAccessibilityNode[] = [
+    {
+      id: "title",
+      role: "group",
+      label: "Results",
+      rect: [0, 0, 20, 1],
+      properties: { headingLevel: 3 },
+    },
+    {
+      id: "paragraph",
+      role: "group",
+      label: "Bonjour le monde.",
+      rect: [0, 1, 20, 2],
+      properties: { textKind: "paragraph", language: "fr" },
+    },
+    {
+      id: "table",
+      role: "table",
+      rect: [0, 3, 20, 5],
+      properties: { rowCount: 10, columnCount: 4 },
+    },
+    {
+      id: "row",
+      parentId: "table",
+      role: "tableRow",
+      rect: [0, 3, 20, 1],
+      properties: { rowIndex: 2 },
+    },
+    {
+      id: "cell",
+      parentId: "row",
+      role: "columnHeader",
+      label: "Score",
+      rect: [0, 3, 10, 1],
       properties: {
-        valueDescription: "Ada Lovelace",
-        description: "Profile owner",
+        columnIndex: 3,
+        rowSpan: 2,
+        columnSpan: 1,
+        sort: "descending",
       },
-    };
-    await present(page, [link, pair]);
-    const guide = page.getByRole("link", { name: "Guide", exact: true });
-    await expect(guide).toHaveAttribute("href", "https://example.com/guide");
-    const url = page.url();
-    await guide.click();
-    await guide.press("Enter");
-    expect(
-      (await records(page)).filter((record) => record.endsWith(":activate")),
-    ).toHaveLength(2);
-    expect(page.url()).toBe(url);
-    expect(
-      await page.evaluate(() =>
-        window.accessibilityActions.inputRecords.filter(
-          (record) =>
-            record.startsWith("\u001epointer:") || !record.startsWith("\u001e"),
-        ),
-      ),
-    ).toEqual([]);
-    const name = page.getByRole("group", { name: "Full name", exact: true });
-    await expect(name).toHaveAttribute(
-      "aria-description",
-      "Ada Lovelace; Profile owner",
-    );
-    await expect(name).not.toHaveAttribute("aria-valuetext");
-    await present(page, [{ ...link, isEnabled: false }]);
-    await expect(guide).not.toHaveAttribute("href");
-    await guide.dispatchEvent("click");
-    expect(
-      (await records(page)).filter((record) => record.endsWith(":activate")),
-    ).toHaveLength(2);
-    await present(page, [
-      { ...link, value: { type: "text", value: "javascript:alert(1)" } },
-    ]);
-    await expect(guide).not.toHaveAttribute("href");
-    await page
-      .context()
-      .route("https://example.com/guide", (route) =>
-        route.fulfill({ body: "Guide" }),
-      );
-    await present(page, [{ ...link, opensLink: true }]);
-    const opened = page.waitForEvent("popup");
-    await guide.press("Enter");
-    const popup = await opened;
-    await popup.waitForLoadState();
-    expect(popup.url()).toBe("https://example.com/guide");
-    await popup.close();
-    expect(
-      (await records(page)).filter((record) => record.endsWith(":activate")),
-    ).toHaveLength(2);
-    await page.goto(`/health?renderer=${renderer}&capture-links=1`);
-    await page.addScriptTag({
-      url: "/accessibility-actions.js",
-      type: "module",
-    });
-    await page.waitForFunction(() => !!window.accessibilityActions);
-    await present(page, [{ ...link, opensLink: true }]);
-    await guide.press("Enter");
-    expect(
-      (await records(page)).filter((record) => record.startsWith("host-link:")),
-    ).toEqual(["host-link:https://example.com/guide"]);
-    expect(
-      (await records(page)).filter((record) => record.endsWith(":activate")),
-    ).toHaveLength(0);
-  });
+    },
+  ];
+  await present(page, reading);
+  await expect(
+    page.getByRole("heading", { name: "Results", level: 3 }),
+  ).toHaveCount(1);
+  const paragraph = page.getByRole("paragraph");
+  await expect(paragraph).toHaveText("Bonjour le monde.");
+  expect(await paragraph.getAttribute("aria-label")).toBeNull();
+  await expect(page.getByRole("table")).toHaveAttribute("aria-rowcount", "10");
+  await expect(page.getByRole("table")).toHaveAttribute("aria-colcount", "4");
+  await expect(page.getByRole("row")).toHaveAttribute("aria-rowindex", "2");
+  const cell = page.getByRole("columnheader", { name: "Score" });
+  await expect(cell).toHaveAttribute("aria-colindex", "3");
+  await expect(cell).toHaveAttribute("aria-rowspan", "2");
+  await expect(cell).toHaveAttribute("aria-colspan", "1");
+  await expect(cell).toHaveAttribute("aria-sort", "descending");
+  await present(
+    page,
+    reading.map((node) =>
+      node.id === "paragraph" ? { ...node, label: "Au revoir." } : node,
+    ),
+  );
+  await expect(paragraph).toHaveText("Au revoir.");
+  await expect(page.locator('[data-accessibility-id="paragraph"]')).toHaveCount(
+    1,
+  );
+  await present(
+    page,
+    reading.map((node) => ({ ...node, properties: undefined })),
+  );
+  await expect(page.getByRole("paragraph")).toHaveCount(0);
+  expect(
+    await page.locator('[data-accessibility-id="paragraph"]').textContent(),
+  ).toBe("");
+});
 
-  test(`${renderer} custom adjustments and named actions preserve focus and retire removed operations`, async ({
+for (const pattern of ["menu", "list", "radioGroup", "segmented"] as const) {
+  test(`canvas ${pattern} picker keeps typed choices and native focus`, async ({
     page,
   }) => {
-    await page.goto(`/health?renderer=${renderer}`);
+    await page.goto("/health");
     await page.addScriptTag({
       url: "/accessibility-actions.js",
       type: "module",
     });
     await page.waitForFunction(() => !!window.accessibilityActions);
-    const rating: HostWireAccessibilityNode = {
-      id: "rating",
-      actionTarget: "1:rating",
-      role: "stepper",
-      label: "Rating",
-      rect: [1, 1, 20, 1],
-      actions: ["focus", "increment", "decrement", "custom"],
-      customActions: ["Reset: ★", "Maximum"],
-      value: { type: "number", value: 2 },
-      valueMin: 0,
-      valueMax: 5,
-      properties: { valueDescription: "2 stars" },
+    const picker: HostWireAccessibilityNode = {
+      id: "picker",
+      actionTarget: "8:picker",
+      role: "picker",
+      label: "Mode",
+      rect: [0, 0, 24, 6],
+      actions: ["focus", "setValue"],
+      value: { type: "text", value: "one" },
+      selection: {
+        pattern,
+        options: [
+          { id: "one", label: "One", isEnabled: true },
+          { id: "two", label: "Two", isEnabled: true },
+          { id: "three", label: "Unavailable", isEnabled: false },
+        ],
+      },
     };
-    await present(page, [rating]);
-    const control = page.getByRole("spinbutton", {
-      name: "Rating",
-      exact: true,
-    });
-    await control.press("ArrowUp");
-    const reset = page.getByRole("button", { name: "Reset: ★", exact: true });
-    await reset.press("Space");
-    const events = (await records(page)).filter(
-      (record) => record.includes(":custom:") || record.includes(":increment"),
+    await present(page, [
+      picker,
+      { ...nodes[0], id: "after", rect: [0, 7, 10, 1] },
+    ]);
+    const radio = pattern === "radioGroup" || pattern === "segmented";
+    const control = radio
+      ? page.getByRole("radio", { name: "Two", exact: true })
+      : page.getByRole(pattern === "menu" ? "combobox" : "listbox", {
+          name: "Mode",
+        });
+    if (radio) {
+      await page.getByRole("radio", { name: "One", exact: true }).focus();
+      await page
+        .getByRole("radio", { name: "One", exact: true })
+        .press("ArrowRight");
+      await expect(control).toBeChecked();
+    } else {
+      await control.focus();
+      await control.selectOption("two");
+      await expect(control).toHaveValue("two");
+    }
+    const sent = await records(page);
+    expect(sent.filter((record) => record.includes(":setValue:"))).toHaveLength(
+      1,
     );
-    expect(events).toHaveLength(2);
-    expect(events[0]).toContain(":increment");
-    expect(events[1]).toContain(":custom:name:Reset%3A%20%E2%98%85");
-    await present(page, [{ ...rating, value: { type: "number", value: 0 } }]);
-    await expect(reset).toBeFocused();
-    await present(page, [{ ...rating, isEnabled: false }]);
-    await expect(reset).toBeDisabled();
-    await present(page, [{ ...rating, customActions: ["Maximum"] }]);
-    await expect(reset).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Maximum", exact: true }),
-    ).toHaveCount(1);
-    await present(page, []);
-    await expect(
-      page.getByRole("group", { name: "Rating actions", exact: true }),
-    ).toHaveCount(0);
+    expect(sent.find((record) => record.includes(":setValue:"))).toContain(
+      ":setValue:text:two",
+    );
+    const requestID = sent
+      .find((record) => record.includes(":setValue:"))!
+      .split(":")[1];
+    // A frame before the action acknowledgement cannot roll back native selection.
+    await present(page, [picker]);
+    if (radio) await expect(control).toBeChecked();
+    else await expect(control).toHaveValue("two");
+    picker.value = { type: "text", value: "two" };
+    picker.isFocused = true;
+    await present(page, [picker], {
+      requestID,
+      target: picker.actionTarget!,
+      result: "accepted",
+    });
+    await expect(control).toBeFocused();
+    const disabled = page.getByRole(radio ? "radio" : "option", {
+      name: "Unavailable",
+    });
+    await expect(disabled).toBeDisabled();
+    // Reorder and relabel without replacing the selected DOM choice.
+    const handle = await control.elementHandle();
+    picker.selection!.options = [
+      picker.selection!.options[1],
+      picker.selection!.options[0],
+    ];
+    await present(page, [picker]);
+    expect(await control.evaluate((node, old) => node === old, handle)).toBe(
+      true,
+    );
+    await expect(control).toBeFocused();
+    picker.selection!.options = picker.selection!.options.filter(
+      (option) => option.id !== "two",
+    );
+    picker.value = { type: "text", value: "one" };
+    await present(page, [picker]);
+    if (radio)
+      await expect(
+        page.getByRole("radio", { name: "One", exact: true }),
+      ).toBeFocused();
+    else await expect(control).toHaveValue("one");
+    expect(
+      (await records(page)).filter((record) => record.includes(":setValue:")),
+    ).toHaveLength(1);
   });
 }
 
-for (const renderer of ["canvas", "dom"]) {
-  test(`${renderer} native menu pointer activation cannot expand the terminal menu`, async ({
+for (const pattern of ["radioGroup", "segmented"] as const) {
+  test(`canvas ${pattern} options use placed bounds and own pointer activation`, async ({
     page,
   }) => {
-    await page.goto(`/health?renderer=${renderer}`);
+    await page.goto("/health");
     await page.addScriptTag({
       url: "/accessibility-actions.js",
       type: "module",
     });
     await page.waitForFunction(() => !!window.accessibilityActions);
-    await present(page, [
-      {
-        id: "menu",
-        actionTarget: "1:menu",
-        role: "picker",
-        label: "Menu mode",
-        rect: [2, 2, 18, 1],
-        actions: ["focus", "setValue"],
-        value: { type: "text", value: "first" },
-        selection: {
-          pattern: "menu",
-          options: [
-            { id: "first", label: "First", isEnabled: true },
-            { id: "second", label: "Second", isEnabled: true },
-          ],
-        },
+    const picker: HostWireAccessibilityNode = {
+      id: "placed-picker",
+      parentId: "container",
+      actionTarget: "9:placed-picker",
+      role: "picker",
+      label: "Placed choices",
+      rect: [5, 2, 24, 7],
+      actions: ["focus", "setValue"],
+      value: { type: "text", value: "first" },
+      selection: {
+        pattern,
+        options: [
+          {
+            id: "first",
+            label: "First",
+            isEnabled: true,
+            rect: [6, 4, 4, 1],
+          },
+          {
+            id: "second",
+            label: "Second",
+            isEnabled: true,
+            rect: pattern === "radioGroup" ? [6, 5, 20, 1] : [11, 4, 15, 1],
+          },
+          {
+            id: "disabled",
+            label: "Unavailable",
+            isEnabled: false,
+            rect: [6, 6, 20, 1],
+          },
+        ],
       },
-    ]);
-    const menu = page.getByRole("combobox", { name: "Menu mode", exact: true });
-    const before = await menu.boundingBox();
-    await menu.click();
-    await menu.press("Escape");
-    expect(await menu.boundingBox()).toEqual(before);
+    };
+    const container: HostWireAccessibilityNode = {
+      id: "container",
+      role: "group",
+      rect: [3, 1, 30, 10],
+    };
+    await present(page, [container, picker]);
+    const owner = page.getByRole("radiogroup", { name: "Placed choices" });
+    const first = page.getByRole("radio", { name: "First", exact: true });
+    const second = page.getByRole("radio", { name: "Second", exact: true });
+    const assertBounds = async () => {
+      const ownerBox = (await owner.boundingBox())!;
+      for (const option of picker.selection!.options) {
+        const box = (await page
+          .getByRole("radio", { name: option.label, exact: true })
+          .boundingBox())!;
+        const [x, y, width, height] = option.rect!;
+        expect(box.x).toBeCloseTo(
+          ownerBox.x + ((x - picker.rect[0]) * ownerBox.width) / picker.rect[2],
+          0,
+        );
+        expect(box.y).toBeCloseTo(
+          ownerBox.y +
+            ((y - picker.rect[1]) * ownerBox.height) / picker.rect[3],
+          0,
+        );
+        expect(box.width).toBeCloseTo(
+          (width * ownerBox.width) / picker.rect[2],
+          0,
+        );
+        expect(box.height).toBeCloseTo(
+          (height * ownerBox.height) / picker.rect[3],
+          0,
+        );
+      }
+    };
+    await assertBounds();
+    await second.click();
+    await expect(second).toBeChecked();
     expect(
-      (await records(page)).every((record) => record.endsWith(":focus")),
-    ).toBe(true);
+      (await records(page)).filter((r) => r.includes(":setValue:")),
+    ).toHaveLength(1);
+    await second.click();
+    expect(
+      (await records(page)).filter((r) => r.includes(":setValue:")),
+    ).toHaveLength(1);
+    const unavailable = (await page
+      .getByRole("radio", { name: "Unavailable" })
+      .boundingBox())!;
+    await page.mouse.click(
+      unavailable.x + unavailable.width / 2,
+      unavailable.y + unavailable.height / 2,
+    );
+    await expect(second).toBeChecked();
+    expect(
+      (await records(page)).filter((r) => r.includes(":setValue:")),
+    ).toHaveLength(1);
     expect(
       await page.evaluate(() =>
-        window.accessibilityActions.inputRecords.filter(
-          (record) =>
-            record.startsWith("\u001epointer:") || !record.startsWith("\u001e"),
+        window.accessibilityActions.inputRecords.filter((r) =>
+          r.startsWith("\u001epointer:"),
         ),
       ),
     ).toEqual([]);
-    await expect(menu).toHaveValue("first");
+    // A later layout moves the same choices. Bounds must not be cached by ID.
+    picker.rect[1]++;
+    for (const option of picker.selection!.options) option.rect![1]++;
+    await present(page, [container, picker]);
+    await assertBounds();
+    await first.focus();
+    await first.press("Space");
+    await expect(first).toBeChecked();
+    expect(
+      (await records(page)).filter((r) => r.includes(":setValue:")),
+    ).toHaveLength(2);
   });
 }
+
+test("canvas links retain destinations and activation uses one typed route", async ({
+  page,
+}) => {
+  await page.goto("/health");
+  await page.addScriptTag({
+    url: "/accessibility-actions.js",
+    type: "module",
+  });
+  await page.waitForFunction(() => !!window.accessibilityActions);
+  const link: HostWireAccessibilityNode = {
+    id: "guide",
+    actionTarget: "1:guide",
+    role: "link",
+    label: "Guide",
+    rect: [1, 1, 12, 1],
+    actions: ["focus", "activate"],
+    value: { type: "text", value: "https://example.com/guide" },
+  };
+  const pair: HostWireAccessibilityNode = {
+    id: "name",
+    role: "group",
+    label: "Full name",
+    rect: [1, 3, 20, 1],
+    properties: {
+      valueDescription: "Ada Lovelace",
+      description: "Profile owner",
+    },
+  };
+  await present(page, [link, pair]);
+  const guide = page.getByRole("link", { name: "Guide", exact: true });
+  await expect(guide).toHaveAttribute("href", "https://example.com/guide");
+  const url = page.url();
+  await guide.click();
+  await guide.press("Enter");
+  expect(
+    (await records(page)).filter((record) => record.endsWith(":activate")),
+  ).toHaveLength(2);
+  expect(page.url()).toBe(url);
+  expect(
+    await page.evaluate(() =>
+      window.accessibilityActions.inputRecords.filter(
+        (record) =>
+          record.startsWith("\u001epointer:") || !record.startsWith("\u001e"),
+      ),
+    ),
+  ).toEqual([]);
+  const name = page.getByRole("group", { name: "Full name", exact: true });
+  await expect(name).toHaveAttribute(
+    "aria-description",
+    "Ada Lovelace; Profile owner",
+  );
+  await expect(name).not.toHaveAttribute("aria-valuetext");
+  await present(page, [{ ...link, isEnabled: false }]);
+  await expect(guide).not.toHaveAttribute("href");
+  await guide.dispatchEvent("click");
+  expect(
+    (await records(page)).filter((record) => record.endsWith(":activate")),
+  ).toHaveLength(2);
+  await present(page, [
+    { ...link, value: { type: "text", value: "javascript:alert(1)" } },
+  ]);
+  await expect(guide).not.toHaveAttribute("href");
+  await page
+    .context()
+    .route("https://example.com/guide", (route) =>
+      route.fulfill({ body: "Guide" }),
+    );
+  await present(page, [{ ...link, opensLink: true }]);
+  const opened = page.waitForEvent("popup");
+  await guide.press("Enter");
+  const popup = await opened;
+  await popup.waitForLoadState();
+  expect(popup.url()).toBe("https://example.com/guide");
+  await popup.close();
+  expect(
+    (await records(page)).filter((record) => record.endsWith(":activate")),
+  ).toHaveLength(2);
+  await page.goto("/health?capture-links=1");
+  await page.addScriptTag({
+    url: "/accessibility-actions.js",
+    type: "module",
+  });
+  await page.waitForFunction(() => !!window.accessibilityActions);
+  await present(page, [{ ...link, opensLink: true }]);
+  await guide.press("Enter");
+  expect(
+    (await records(page)).filter((record) => record.startsWith("host-link:")),
+  ).toEqual(["host-link:https://example.com/guide"]);
+  expect(
+    (await records(page)).filter((record) => record.endsWith(":activate")),
+  ).toHaveLength(0);
+});
+
+test("canvas custom adjustments and named actions preserve focus and retire removed operations", async ({
+  page,
+}) => {
+  await page.goto("/health");
+  await page.addScriptTag({
+    url: "/accessibility-actions.js",
+    type: "module",
+  });
+  await page.waitForFunction(() => !!window.accessibilityActions);
+  const rating: HostWireAccessibilityNode = {
+    id: "rating",
+    actionTarget: "1:rating",
+    role: "stepper",
+    label: "Rating",
+    rect: [1, 1, 20, 1],
+    actions: ["focus", "increment", "decrement", "custom"],
+    customActions: ["Reset: ★", "Maximum"],
+    value: { type: "number", value: 2 },
+    valueMin: 0,
+    valueMax: 5,
+    properties: { valueDescription: "2 stars" },
+  };
+  await present(page, [rating]);
+  const control = page.getByRole("spinbutton", {
+    name: "Rating",
+    exact: true,
+  });
+  await control.press("ArrowUp");
+  const reset = page.getByRole("button", { name: "Reset: ★", exact: true });
+  await reset.press("Space");
+  const events = (await records(page)).filter(
+    (record) => record.includes(":custom:") || record.includes(":increment"),
+  );
+  expect(events).toHaveLength(2);
+  expect(events[0]).toContain(":increment");
+  expect(events[1]).toContain(":custom:name:Reset%3A%20%E2%98%85");
+  await present(page, [{ ...rating, value: { type: "number", value: 0 } }]);
+  await expect(reset).toBeFocused();
+  await present(page, [{ ...rating, isEnabled: false }]);
+  await expect(reset).toBeDisabled();
+  await present(page, [{ ...rating, customActions: ["Maximum"] }]);
+  await expect(reset).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Maximum", exact: true }),
+  ).toHaveCount(1);
+  await present(page, []);
+  await expect(
+    page.getByRole("group", { name: "Rating actions", exact: true }),
+  ).toHaveCount(0);
+});
+
+test("canvas native menu pointer activation cannot expand the terminal menu", async ({
+  page,
+}) => {
+  await page.goto("/health");
+  await page.addScriptTag({
+    url: "/accessibility-actions.js",
+    type: "module",
+  });
+  await page.waitForFunction(() => !!window.accessibilityActions);
+  await present(page, [
+    {
+      id: "menu",
+      actionTarget: "1:menu",
+      role: "picker",
+      label: "Menu mode",
+      rect: [2, 2, 18, 1],
+      actions: ["focus", "setValue"],
+      value: { type: "text", value: "first" },
+      selection: {
+        pattern: "menu",
+        options: [
+          { id: "first", label: "First", isEnabled: true },
+          { id: "second", label: "Second", isEnabled: true },
+        ],
+      },
+    },
+  ]);
+  const menu = page.getByRole("combobox", { name: "Menu mode", exact: true });
+  const before = await menu.boundingBox();
+  await menu.click();
+  await menu.press("Escape");
+  expect(await menu.boundingBox()).toEqual(before);
+  expect(
+    (await records(page)).every((record) => record.endsWith(":focus")),
+  ).toBe(true);
+  expect(
+    await page.evaluate(() =>
+      window.accessibilityActions.inputRecords.filter(
+        (record) =>
+          record.startsWith("\u001epointer:") || !record.startsWith("\u001e"),
+      ),
+    ),
+  ).toEqual([]);
+  await expect(menu).toHaveValue("first");
+});
 
 test("app assistive focus is applied once and remains separate from keyboard focus", async ({
   page,

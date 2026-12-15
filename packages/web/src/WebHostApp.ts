@@ -1,9 +1,4 @@
-import { DOM_FONT_FAMILY, type DomFontOptions } from "./DomFontResources.ts";
 import type { WebHostPaintScheduling } from "./SurfacePaintScheduler.ts";
-import {
-  resolveSurfaceRenderer,
-  type WebHostSurfaceRendererKind,
-} from "./SurfaceRenderer.ts";
 import {
   createWebHostAccessibilitySettings,
   readWebHostAccessibilityPreferences,
@@ -32,9 +27,6 @@ import {
   type WebSocketSceneBridgeOptions,
 } from "./WebSocketSceneBridge.ts";
 import { BrowserWASIBridge } from "./wasi/BrowserWASIBridge.ts";
-
-// Keep these checks at the use sites so bundlers remove the unused imports.
-declare const SWIFTTUI_WEB_RENDERER: "canvas" | "dom" | undefined;
 
 export interface WebHostEmbeddedHostConfig {
   token: string;
@@ -87,17 +79,6 @@ export interface WebHostAppOptions {
   /** Visibility source override; defaults to the global `document`. */
   visibilityDocument?: WebHostVisibilityDocument;
   /**
-   * Which surface presenter every scene runtime uses: `"canvas"`
-   * paints frames onto a 2D `<canvas>`; experimental `"dom"` renders them as absolutely
-   * positioned text elements. Forwarded to each scene runtime as `renderer`.
-   * Defaults to the build's selected renderer, or Canvas in an unconfigured
-   * library build. A renderer excluded at build time cannot be selected here.
-   * See {@link WebHostSurfaceRendererKind}.
-   */
-  renderer?: WebHostSurfaceRendererKind;
-  /** Font asset location and bounded readiness wait for the experimental DOM presenter. */
-  domFont?: DomFontOptions;
-  /**
    * How scene elements occupy the mount. `"fill"` (default) keeps the
    * embedding contract — every scene stretches to 100% of the mount in both
    * directions with no resize affordance. `"resizable"` renders the
@@ -149,8 +130,6 @@ export async function createWebHostApp(
     suspendHiddenScenes: options.suspendHiddenScenes,
     visibilityDocument:
       options.visibilityDocument ?? defaultVisibilityDocument(),
-    renderer: options.renderer,
-    domFont: options.domFont,
     sceneFrame: options.sceneFrame,
     paintScheduling: options.paintScheduling,
     accessibilitySettings: options.accessibilitySettings,
@@ -173,8 +152,6 @@ class InternalWebHostAppController implements WebHostAppController {
   private readonly runtimes = new Map<string, WebHostSceneRuntime>();
   private readonly bridges = new Map<string, WebHostSceneBridge>();
   private readonly suspendHiddenScenes?: boolean;
-  private readonly renderer?: WebHostSurfaceRendererKind;
-  private readonly domFont?: DomFontOptions;
   private readonly sceneFrame: WebHostSceneFrameMode;
   private readonly paintScheduling?: WebHostPaintScheduling;
   private readonly visibilityDocument?: WebHostVisibilityDocument;
@@ -197,28 +174,17 @@ class InternalWebHostAppController implements WebHostAppController {
     sceneRuntimeFactory: RuntimeFactory;
     suspendHiddenScenes?: boolean;
     visibilityDocument?: WebHostVisibilityDocument;
-    renderer?: WebHostSurfaceRendererKind;
-    domFont?: DomFontOptions;
     sceneFrame?: WebHostSceneFrameMode;
     paintScheduling?: WebHostPaintScheduling;
     accessibilitySettings?: boolean;
   }) {
-    this.renderer = resolveSurfaceRenderer(options.renderer);
     this.mount = options.mount;
     const settingsEnabled = options.accessibilitySettings ?? true;
     const initialStyle = {
       ...options.style,
       ...(settingsEnabled ? readWebHostAccessibilityPreferences() : {}),
     };
-    this.style = normalizeWebHostTerminalStyle(
-      (typeof SWIFTTUI_WEB_RENDERER === "undefined" ||
-        SWIFTTUI_WEB_RENDERER === "dom") &&
-        this.renderer === "dom" &&
-        !initialStyle.fontFamily
-        ? { ...initialStyle, fontFamily: DOM_FONT_FAMILY }
-        : initialStyle,
-    );
-    this.domFont = options.domFont;
+    this.style = normalizeWebHostTerminalStyle(initialStyle);
     this.environment = options.environment;
     this.embeddedHost = options.embeddedHost;
     this.bridgeFactory = options.bridgeFactory;
@@ -403,8 +369,6 @@ class InternalWebHostAppController implements WebHostAppController {
       bridge,
       onInput: (chunk) => bridge.sendInput(chunk),
       suspendWhenHidden: this.suspendHiddenScenes,
-      renderer: this.renderer,
-      domFont: this.domFont,
       sceneFrame: this.sceneFrame,
       paintScheduling: this.paintScheduling,
     });
@@ -455,7 +419,7 @@ class InternalWebHostAppController implements WebHostAppController {
       "linear-gradient(180deg, #0f172a 0%, #111827 100%)";
     this.mount.style.boxSizing = "border-box";
     // The embedder owns the mount size, including stylesheet/flex/grid rules.
-    // Replacing it with 100% can collapse an auto-height parent in DOM mode.
+    // Replacing it with 100% can collapse an auto-height parent.
     this.mount.style.minWidth = "0";
     this.mount.style.minHeight = "0";
     this.mount.style.overflow = "hidden";

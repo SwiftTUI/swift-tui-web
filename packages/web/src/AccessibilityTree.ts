@@ -243,9 +243,7 @@ export class AccessibilityTreeMounter {
     this.element.style.inset = "0";
     this.element.style.opacity = "0";
     this.element.style.pointerEvents = "none";
-    // Native controls opt into pointer input over their placed routes. Keep
-    // them above the DOM painter's text/image layers, which otherwise steal
-    // assistive activation; the rest of the overlay remains hit-transparent.
+    // Only native controls opt into pointer input over their placed routes.
     this.element.style.zIndex = "3";
 
     this.announcerElement = document.createElement("div");

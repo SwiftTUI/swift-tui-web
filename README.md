@@ -4,7 +4,7 @@
 
 The browser-host packages for [SwiftTUI](https://swifttui.sh). Author your `App`
 once and ship the same `View` tree, `@State`, and `@FocusState` to the browser,
-rendered through Canvas or the experimental DOM renderer with a semantic
+rendered through Canvas with a semantic
 accessibility tree, without a rewrite or a terminal emulator such as `xterm.js`.
 
 [![npm @swifttui/web](https://img.shields.io/npm/v/@swifttui/web?label=%40swifttui%2Fweb)](https://www.npmjs.com/package/@swifttui/web)
@@ -12,8 +12,7 @@ accessibility tree, without a rewrite or a terminal emulator such as `xterm.js`.
 ![License](https://img.shields.io/badge/license-MIT-3DA639)
 
 A SwiftTUI app compiles to `wasm32-wasi` and streams a structured raster surface.
-`@swifttui/web` paints that surface into the page through its DOM or canvas
-engine and mounts a real ARIA accessibility tree.
+`@swifttui/web` paints that surface on a canvas and mounts an ARIA tree.
 The ARIA tree presents reading order, names, roles, hidden state, announcements
 and focus. Link destinations use native anchors for HTTP, HTTPS, mail and
 telephone URLs. Default links open in the browser or configured host callback;
@@ -21,8 +20,7 @@ custom Swift callbacks use the action route once. Other
 schemes have no executable browser URL. Text values on non-range roles use
 accessible descriptions; numeric range controls retain `aria-valuetext`.
 With the typed action contract, assistive focus, activation,
-adjustment and supported value edits route back to SwiftTUI. The DOM renderer's
-complete assistive-technology and production qualification remains incomplete.
+adjustment and supported value edits route back to SwiftTUI.
 The same `App` and `Scene` run in a terminal and on a web page. These two
 packages support a **static WASI bundle** and a **localhost WebHost**.
 The framework itself lives in
@@ -31,18 +29,13 @@ contains the browser deployment packages.
 
 > Status: beta. The public API can change as the framework develops.
 
-> **DOM renderer: experimental and opt-in.** Canvas is the default. See the
-> [DOM setup, behavior and known limits](packages/web/README.md#renderers),
-> including native find, accessibility, fonts, embedding and performance.
-
-The framework's default accessibility companion and `build:web` output package
-only Canvas. Use `swifttui-web build:web --renderer dom` for an app-owned DOM
-companion, or choose a renderer in your web bundler. See
-[renderer build configuration](packages/build/README.md#choose-the-browser-renderer).
+The [runtime guide](packages/web/README.md#canvas-rendering) describes cell
+metrics, accessibility and input. The [build guide](packages/build/README.md#build-the-browser-companion)
+covers standalone companion pages.
 
 | Package | Role |
 | --- | --- |
-| [`@swifttui/web`](packages/web) | Browser runtime: scene-manifest loading, DOM + canvas rendering, ARIA mounting, WebSocket + WASI scene bridges |
+| [`@swifttui/web`](packages/web) | Browser runtime: scene-manifest loading, Canvas rendering, ARIA mounting, WebSocket + WASI scene bridges |
 | [`@swifttui/build`](packages/build) | Build tooling: manifest generation, Swift WASI builds, wasm validation, and the `swifttui-web` CLI |
 
 The split keeps build-time Swift processes and filesystem work out of the
@@ -51,7 +44,7 @@ browser-safe runtime. Thus, any bundler can import the runtime.
 **Run the demo:** a live SwiftTUI app compiled to `wasm32-wasi` and mounted via
 `@swifttui/web` runs at <https://swifttui.sh/webexample>. The reference template
 that produces it is
-[`swift-tui-counter-demo/WebExample`](https://github.com/SwiftTUI/swift-tui-counter-demo/tree/main/WebExample).
+[`swift-tui-counter-demo/WebExample`](https://github.com/SwiftTUI/swift-tui-counter-demo/tree/1.0.0-dev/WebExample).
 
 ## Development branch
 

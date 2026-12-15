@@ -35,7 +35,7 @@ export class HostGeometrySession {
     if (
       this.latest &&
       geometry.revision === this.latest.revision &&
-      ["columns", "rows", "cellWidth", "cellHeight", "paragraphSpacing"].some(
+      ["columns", "rows", "cellWidth", "cellHeight"].some(
         (key) =>
           this.latest![key as keyof HostGeometryRequest] !==
           geometry[key as keyof HostGeometryRequest],
@@ -83,9 +83,6 @@ export class HostGeometrySession {
   }
 
   resetConnection(): void {
-    // A replacement producer may understand geometry but predate paragraphs.
-    // Await a fresh measurement before sending any extension on that stream.
-    if (this.latest?.paragraphSpacing !== undefined) this.latest = undefined;
     this.acknowledged = false;
     this.sentRevision = undefined;
     this.presentedRevision = undefined;

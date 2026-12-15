@@ -384,12 +384,6 @@ export interface HostWireScrollRegion {
   content: HostWireSize;
 }
 
-/** Visible bounds of an explicitly authored Text paragraph, with no duplicated text. */
-export interface HostWireParagraph {
-  id: string;
-  rect: HostWireRect;
-}
-
 export interface HostWireFrame {
   version: 4;
   epoch?: number;
@@ -417,7 +411,6 @@ export interface HostWireFrame {
   scrollRegions?: HostWireScrollRegion[];
   /** Visible cells whose hit target captures a drag independently of scrolling. */
   dragRegions?: HostWireRect[];
-  paragraphs?: HostWireParagraph[];
   links?: HostWireLinkRow[];
   linkTargets?: string[];
   focusIndicator?: HostWireFocusIndicator;
@@ -462,7 +455,6 @@ export interface HostWireDeltaFrame {
   scrollRegions?: HostWireScrollRegion[];
   /** Visible cells whose hit target captures a drag independently of scrolling. */
   dragRegions?: HostWireRect[];
-  paragraphs?: HostWireParagraph[];
   links?: HostWireLinkRow[];
   linkTargets?: string[];
   focusIndicator?: HostWireFocusIndicator;
@@ -1016,7 +1008,6 @@ export class WebHostOutputDecoder {
       accessibilityAnnouncements: frame.accessibilityAnnouncements,
       scrollRegions: frame.scrollRegions,
       dragRegions: frame.dragRegions,
-      paragraphs: frame.paragraphs,
       links: frame.links,
       linkTargets: frame.linkTargets,
       focusIndicator: frame.focusIndicator,
@@ -1319,8 +1310,6 @@ function isHostWireFrame(value: unknown): value is HostWireFrame {
       isHostWireAccessibilityAnnouncements(frame.accessibilityAnnouncements)) &&
     (frame.scrollRegions === undefined ||
       isHostWireScrollRegions(frame.scrollRegions)) &&
-    (frame.paragraphs === undefined ||
-      isHostWireParagraphs(frame.paragraphs)) &&
     hasValidAdditiveFrameFields(frame)
   );
 }
@@ -1352,8 +1341,6 @@ function isHostWireDeltaFrame(value: unknown): value is HostWireDeltaFrame {
       isHostWireAccessibilityAnnouncements(frame.accessibilityAnnouncements)) &&
     (frame.scrollRegions === undefined ||
       isHostWireScrollRegions(frame.scrollRegions)) &&
-    (frame.paragraphs === undefined ||
-      isHostWireParagraphs(frame.paragraphs)) &&
     hasValidAdditiveFrameFields(frame)
   );
 }
@@ -1821,23 +1808,6 @@ function isHostWireDamageRange(value: unknown): value is HostWireDamageRange {
 
 function isHostWireImageFormat(value: unknown): value is HostWireImageFormat {
   return typeof value === "string";
-}
-
-function isHostWireParagraphs(value: unknown): value is HostWireParagraph[] {
-  if (!Array.isArray(value)) return false;
-  const ids = new Set<string>();
-  return value.every((item) => {
-    if (
-      !item ||
-      typeof item !== "object" ||
-      typeof item.id !== "string" ||
-      ids.has(item.id) ||
-      !isHostWireRect(item.rect)
-    )
-      return false;
-    ids.add(item.id);
-    return true;
-  });
 }
 
 function isHostWireScrollRegions(

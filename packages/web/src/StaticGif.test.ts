@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { firstGifFrame, staticGifBase64 } from "./StaticGif.ts";
+import { firstGifFrame } from "./StaticGif.ts";
 
 // Two authored 1px frames: red, then blue, with a looping application block.
 const header = [
@@ -31,8 +31,6 @@ test("raw GIF retains only the first selected frame and drops its independent an
   ]);
   const expected = new Uint8Array([...header, ...frame, 59]);
   expect(firstGifFrame(animated)).toEqual(expected);
-  const payload = btoa(String.fromCharCode(...animated));
-  expect(staticGifBase64(payload)).toBe(btoa(String.fromCharCode(...expected)));
 });
 test("truncated palettes, missing terminators and oversized frame descriptors are rejected", () => {
   const valid = new Uint8Array([...header, ...frame, 59]);

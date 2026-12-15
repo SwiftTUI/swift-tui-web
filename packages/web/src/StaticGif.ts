@@ -65,12 +65,3 @@ export function firstGifFrame(
   }
   return fail();
 }
-
-export function staticGifBase64(payload: string): string {
-  const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
-  const first = firstGifFrame(bytes);
-  let binary = "";
-  for (let offset = 0; offset < first.length; offset += 16384)
-    binary += String.fromCharCode(...first.subarray(offset, offset + 16384));
-  return btoa(binary);
-}

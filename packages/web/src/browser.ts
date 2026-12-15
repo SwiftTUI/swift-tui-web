@@ -1,4 +1,3 @@
-import type { WebHostSurfaceRendererKind } from "./SurfaceRenderer.ts";
 import { createWebHostApp } from "./WebHostApp.ts";
 import type { WebHostSceneFrameMode } from "./WebHostSceneRuntime.ts";
 import type { WebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
@@ -9,7 +8,6 @@ declare global {
       manifestUrl?: string;
       initialSceneId?: string;
       style?: WebHostTerminalStyle;
-      renderer?: WebHostSurfaceRendererKind;
       sceneFrame?: WebHostSceneFrameMode;
       embeddedHost?: {
         token?: string;
@@ -41,7 +39,6 @@ async function bootstrap(): Promise<void> {
     manifestUrl,
     initialSceneId: config.initialSceneId,
     style: config.style,
-    renderer: config.renderer ?? rendererFromQuery(pageURL),
     // The standalone local-server page is the one experience that wants the
     // user-resizable scene frame; embedders calling createWebHostApp directly
     // default to "fill".
@@ -65,14 +62,6 @@ void bootstrap().catch((error: unknown) => {
   mount.setAttribute("role", "alert");
   mount.textContent = error instanceof Error ? error.message : String(error);
 });
-
-// Allowlisted so a page URL can only choose a shipped presenter.
-function rendererFromQuery(
-  pageURL: URL,
-): WebHostSurfaceRendererKind | undefined {
-  const renderer = pageURL.searchParams.get("renderer");
-  return renderer === "dom" || renderer === "canvas" ? renderer : undefined;
-}
 
 function tokenizedURL(
   value: string | URL,

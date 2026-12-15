@@ -58,3 +58,45 @@ test("STUI-320: qualify full-grid clipping cost and oversized-glyph pixel owners
   expect(result.pixelDifferences).toBeGreaterThan(0);
   console.log("CLIP-QUALIFICATION", JSON.stringify(result));
 });
+
+test("raw animated GIF stays on its first red frame across repaints", async ({
+  page,
+}) => {
+  await page.goto("/health");
+  await page.addScriptTag({ url: "/canvas-damage.js", type: "module" });
+  await page.waitForFunction(
+    () => typeof window.runCanvasGifAudit === "function",
+  );
+  // A looping 1×1 GIF with alternating red and blue frames at 50 ms.
+  const header = [
+    71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 128, 0, 0, 255, 0, 0, 0, 0, 255,
+  ];
+  const loop = [
+    33,
+    255,
+    11,
+    ...new TextEncoder().encode("NETSCAPE2.0"),
+    3,
+    1,
+    0,
+    0,
+    0,
+  ];
+  const first = [
+    33, 249, 4, 0, 5, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0,
+  ];
+  const second = [...first];
+  second[20] = 76;
+  const dataBase64 = Buffer.from([
+    ...header,
+    ...loop,
+    ...first,
+    ...second,
+    59,
+  ]).toString("base64");
+  const pixels = await page.evaluate(
+    (data) => window.runCanvasGifAudit(data),
+    dataBase64,
+  );
+  expect(pixels).toEqual(Array(6).fill([255, 0, 0, 255]));
+});

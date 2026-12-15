@@ -1,15 +1,14 @@
 // Standalone fixture server for the campaign-two W2 browser journeys.
 //
 // Deliberately separate from `serve.ts`: the W2 lineage drives the real
-// painters through a synthetic transport peer and needs neither the compiled
+// Canvas painter through a synthetic transport peer and needs neither the compiled
 // Swift WASM fixture (which `serve.ts` requires at startup) nor port 4173
 // (held by the organization browser gate while this lineage runs). It serves
-// the built public package, the packaged DOM fonts, the stylesheet and the W2
+// the built public package, the stylesheet and the W2
 // driver fixture with the same cross-origin isolation headers.
 
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import fontManifest from "../fonts/manifest.json" with { type: "json" };
 
 const e2eDirectory = import.meta.dir;
 const packageRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -24,11 +23,6 @@ if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     `SWIFTTUI_BROWSER_JOURNEY_PORT must be an integer from 1 through 65535; received ${configuredPort}.`,
   );
 }
-
-const fontPaths = new Set([
-  ...fontManifest.faces.map((face) => `/fonts/${face.file}`),
-  "/fonts/manifest.json",
-]);
 
 const build = await Bun.build({
   entrypoints: [join(e2eDirectory, "w2-adversarial.fixture.ts")],
@@ -96,10 +90,6 @@ const server = Bun.serve({
       });
     if (path === "/style.css")
       return new Response(Bun.file(join(packageRoot, "style.css")), {
-        headers,
-      });
-    if (fontPaths.has(path))
-      return new Response(Bun.file(join(packageRoot, path.slice(1))), {
         headers,
       });
     if (path === "/w2-adversarial.js" || path === "/w2-adversarial.js.map")
