@@ -202,30 +202,50 @@ test("compiled Swift frames echo captured geometry through resize and same-grid 
     first.frames.alpha?.geometryRevision === undefined,
     "released Swift fixture predates geometryRevisions; org worktree lane runs the new producer",
   );
-  await page.waitForFunction(() => {
-    const state = window.__compiledWasm.snapshot();
-    return (
-      (state.geometry[0]?.revision ?? 0) > 0 &&
-      state.frames.alpha?.geometryRevision === state.geometry[0]?.revision
+  // The bridge receives frames before the next paint. During a font change
+  // the old grid can also be projected with the new geometry's revision.
+  // Capture the exact sample where the latest request has reached the canvas.
+  const presentedSnapshot = async (since = 0, fontSize?: number) => {
+    const sample = await page.waitForFunction(
+      ({ since, fontSize }) => {
+        const state = window.__compiledWasm.snapshot();
+        const geometry = state.geometry[0];
+        const latest = state.geometryTimings.at(-1);
+        if (
+          !geometry ||
+          geometry.projected ||
+          geometry.revision <= since ||
+          (fontSize !== undefined && geometry.fontSize !== fontSize) ||
+          latest?.painted === undefined ||
+          latest.revision !== geometry.revision ||
+          geometry.sourceRevision !== latest.revision ||
+          state.frames.alpha?.geometryRevision !== latest.revision
+        )
+          return null;
+        return structuredClone({ state, grid: geometry });
+      },
+      { since, fontSize },
     );
-  });
-  const before = await page.evaluate(() => window.__compiledWasm.snapshot());
+    const snapshot = await sample.jsonValue();
+    await sample.dispose();
+    if (!snapshot) throw new Error("Missing presented geometry");
+    return snapshot;
+  };
+  const before = await presentedSnapshot();
   await page.evaluate(() => {
     window.__compiledWasm.setFontSize(20);
     for (let i = 0; i < 12; i++)
       window.__compiledWasm.resizeMount(320 + i * 10, 240 + i * 2);
   });
-  await page.waitForFunction((revision) => {
-    const state = window.__compiledWasm.snapshot();
-    return (
-      (state.geometry[0]?.revision ?? 0) > revision &&
-      state.geometry[0]?.fontSize === 20 &&
-      state.frames.alpha?.geometryRevision === state.geometry[0]?.revision
-    );
-  }, before.geometry[0]!.revision);
-  const after = await page.evaluate(() => window.__compiledWasm.snapshot());
-  expect(after.frames.alpha?.width).toBe(after.geometry[0]?.columns);
-  expect(after.frames.alpha?.height).toBe(after.geometry[0]?.rows);
+  const { state: after, grid } = await presentedSnapshot(
+    before.grid.revision,
+    20,
+  );
+  expect(after.frames.alpha?.width).toBe(grid.columns);
+  expect(after.frames.alpha?.height).toBe(grid.rows);
+  expect(after.sentInputs).toContain(
+    `\u001egeometry:${grid.revision}:${grid.columns}:${grid.rows}:${grid.cellWidth}:${grid.cellHeight}\n`,
+  );
   expect(after.errors).toEqual([]);
   await page.locator(".webhost-scene__terminal:visible").focus();
   await page.keyboard.press("Tab");
@@ -240,10 +260,7 @@ test("compiled Swift frames echo captured geometry through resize and same-grid 
     const state = window.__compiledWasm.snapshot();
     return (
       state.geometryTimings.at(-1)?.painted !== undefined &&
-      state.frames.alpha?.rows
-        .map((row) => row.map((cell) => cell[1]).join(""))
-        .join("\n")
-        .includes("Alpha count 24")
+      window.__compiledWasm.paintedText("alpha").includes("Alpha count 24")
     );
   });
   const continuous = await page.evaluate(() =>
@@ -262,12 +279,12 @@ test("compiled Swift frames echo captured geometry through resize and same-grid 
       (perAnimationFrame.get(timing.animationFrame) ?? 0) + 1,
     );
   expect(Math.max(...perAnimationFrame.values())).toBe(1);
-  expect(continuous.geometryTimings.at(-1)!.revision).toBe(
+  expect(continuous.geometryTimings.at(-1)?.revision).toBe(
     continuous.geometry[0]?.sourceRevision,
   );
   await info.attach("captured-geometry", {
     body: JSON.stringify({
-      before: before.geometry,
+      before: before.state.geometry,
       after: after.geometry,
       frame: after.frames.alpha,
       continuous,
