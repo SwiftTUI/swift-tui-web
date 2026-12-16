@@ -4,7 +4,7 @@
 // JavaScriptCore runs wasm calls on the host thread's native stack, and
 // Darwin worker threads get ~1/16 of the main-thread stack budget, so
 // SwiftTUI's WASI build defaults to its stack-lean resolve profile
-// (`SWIFTTUI_STACK_LEAN_PROFILE`, depth-capped chunked resolve). That profile
+// (`SWIFTTUI_STACK_LEAN_PROFILE`, lean bindings and reuse policy). That profile
 // costs steady-state pipeline time, and engines with roomy worker stacks
 // don't need it. Detection is deliberately asymmetric: a wrongly applied lean
 // profile only costs speed, while wrongly disabling it on a small-stack
@@ -150,7 +150,9 @@ export function mainThreadStackProfileEnvironmentDefaults(
 }
 
 export interface JSPIConstructors {
-  Suspending: new (fn: (...args: never[]) => unknown) => unknown;
+  Suspending: new (
+    fn: (...args: never[]) => unknown,
+  ) => WebAssembly.ImportValue;
   promising: (fn: unknown) => (...args: unknown[]) => Promise<unknown>;
 }
 

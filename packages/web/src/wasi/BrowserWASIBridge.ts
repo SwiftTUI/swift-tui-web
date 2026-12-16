@@ -67,6 +67,7 @@ export class BrowserWASIBridge {
       SWIFTTUI_MODE: "browser",
       SWIFTTUI_TRANSPORT: "surface",
       SWIFTTUI_HOST_WIRE_DELTA: "1",
+      SWIFTTUI_HOST_WIRE_RELATIVE_ACCESSIBILITY_PATHS: "1",
       SWIFTTUI_GEOMETRY_REVISIONS: "1",
       SWIFTTUI_SCENE: options.sceneId,
       SWIFTTUI_COLUMNS: String(Math.max(1, options.columns)),

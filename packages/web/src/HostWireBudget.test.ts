@@ -25,6 +25,58 @@ function padded(bytes: number): string {
   return "é".repeat(Math.floor(bytes / 2)) + "x".repeat(bytes % 2);
 }
 
+test("compact trees budget every expanded ID and parent ID in UTF-8", () => {
+  const group = { role: "group", rect: [0, 0, 1, 1] };
+  const root = "🪴".repeat(4096);
+  const count = 127;
+  // The root occurs once, plus twice per child. Each "/é" adds three bytes.
+  const used = encoder.encode(root).length * (1 + 2 * count) + 3 * count;
+  const parentId = padded(HOST_WIRE_MAX_RECORD_BYTES - used - 1);
+  const tree = [
+    { ...group, id: root },
+    ...Array(count).fill({ ...group, id: [0, "/é"] }),
+    { ...group, id: "x", parentId },
+  ];
+  const output = new WebHostOutputDecoder();
+  const exact = encoder.encode(wire({ ...base(), accessibilityTree: tree }));
+  expect(output.feed(exact)[0]?.type).toBe("surface");
+  const over = encoder.encode(
+    wire({
+      ...base(),
+      rows: undefined,
+      encoding: "delta",
+      gen: 2,
+      baselineGen: 1,
+      deltaRows: [],
+      accessibilityTree: [
+        ...tree.slice(0, -1),
+        { ...group, id: "xx", parentId },
+      ],
+    }),
+  );
+  expect(over.length).toBeLessThan(HOST_WIRE_MAX_RECORD_BYTES);
+  expect(output.feed(over)).toEqual([
+    { type: "surfaceDropped", reason: "budgetExceeded" },
+  ]);
+  expect(output.takeResyncRequest()).toEqual({ scope: "keyframe" });
+  expect(output.feed(exact)[0]?.type).toBe("surface");
+});
+
+test("a short record cannot expand a long chain of relative accessibility IDs", () => {
+  const group = { role: "group", rect: [0, 0, 1, 1] };
+  const accessibilityTree = [
+    { ...group, id: "root" },
+    ...Array.from({ length: 10_000 }, (_, i) => ({ ...group, id: [i, "/"] })),
+  ];
+  const bytes = encoder.encode(wire({ ...base(), accessibilityTree }));
+  expect(bytes.length).toBeLessThan(HOST_WIRE_MAX_RECORD_BYTES);
+  const output = new WebHostOutputDecoder();
+  expect(output.feed(bytes)).toEqual([
+    { type: "surfaceDropped", reason: "budgetExceeded" },
+  ]);
+  expect(output.takeResyncRequest()).toEqual({ scope: "keyframe" });
+});
+
 for (const entry of fixture.cases) {
   test(`shared wire boundary ${entry.kind} ${entry.value ?? entry.width}`, () => {
     const frame: Record<string, unknown> = base();

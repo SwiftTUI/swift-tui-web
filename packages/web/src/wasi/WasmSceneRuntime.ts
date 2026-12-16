@@ -2,11 +2,7 @@ import {
   WebHostSceneRuntime,
   type WebHostSceneRuntimeOptions,
 } from "../WebHostSceneRuntime.ts";
-import {
-  type BrowserWASIBridge,
-  encodeResizeControlMessage,
-} from "./BrowserWASIBridge.ts";
-
+import type { BrowserWASIBridge } from "./BrowserWASIBridge.ts";
 import { MainThreadWasmExecutor } from "./MainThreadWasmExecutor.ts";
 import {
   createSharedInputQueue,
@@ -19,39 +15,32 @@ import {
   type WasmEngineCapabilities,
 } from "./WasmEngineCapabilities.ts";
 import {
+  effectiveStackProfile,
+  executionFailure,
+  type WasmArtifact,
+  type WasmExecutionFailure,
+  wasmFile,
+} from "./WasmExecution.ts";
+import {
   createWasmPauseCell,
   setWasmPauseCellPaused,
 } from "./WasmRuntimePause.ts";
+import type {
+  StartWasmSceneWorkerMessage,
+  WasmSceneWorkerResponse,
+} from "./WasmSceneWorker.ts";
 
 const workerModuleURL = new URL("./wasm-scene-worker.js", import.meta.url);
 
-interface WorkerStartMessage {
-  type: "start";
-  wasmURL: string;
-  environment: Record<string, string>;
-  inputQueue: SharedInputQueueBuffers;
-  pauseCell?: SharedArrayBuffer;
+/** Bounded details for a stopped WASI scene. Never contains the environment or input stream. */
+export interface WasmSceneFailure
+  extends Omit<WasmExecutionFailure, keyof WasmArtifact> {
+  sceneId: string;
+  executionMode: WasmExecutionMode;
+  capabilities: WasmEngineCapabilities;
+  stackProfile: { lean: boolean; leanRetainedReuse: boolean };
+  wasm: WasmArtifact & { file: string };
 }
-
-interface WorkerOutputMessage {
-  type: "stdout" | "stderr";
-  chunk: Uint8Array;
-}
-
-interface WorkerExitMessage {
-  type: "exit";
-  code: number;
-}
-
-interface WorkerErrorMessage {
-  type: "error";
-  message: string;
-}
-
-type WorkerMessage =
-  | WorkerOutputMessage
-  | WorkerExitMessage
-  | WorkerErrorMessage;
 
 export interface WasmSceneResizeEvent {
   sceneId: string;
@@ -100,6 +89,8 @@ export type WasmExecutionModePreference = WasmExecutionMode | "auto";
 export interface WasmSceneRuntimeFactoryOptions {
   onSceneResize?(event: WasmSceneResizeEvent): void;
   onRuntimeCreated?(runtime: WasmSceneRuntimeHandle): void;
+  /** Called once if execution fails. Opts into hashing the loaded WASM bytes. */
+  onFailure?(failure: WasmSceneFailure): void;
   workerModuleURL?: string | URL;
   /**
    * How to execute the wasm app. "worker" is the classic path
@@ -149,14 +140,25 @@ export function createWasmSceneRuntimeFactory(
 ): (options: WebHostSceneRuntimeOptions) => WebHostSceneRuntime {
   return (options) => {
     const runtime = new WasmSceneRuntime(options, wasmURL, factoryOptions);
-    factoryOptions.onRuntimeCreated?.(runtime);
-    return runtime;
+    try {
+      factoryOptions.onRuntimeCreated?.(runtime);
+      return runtime;
+    } catch (error) {
+      // The runtime owns its section as soon as construction returns.
+      runtime.dispose();
+      throw error;
+    }
   };
 }
 
 class WasmSceneRuntime extends WebHostSceneRuntime {
-  private readonly bridge?: BrowserWASIBridge;
+  private readonly wasiBridge?: BrowserWASIBridge;
   private readonly wasmURL: URL;
+  private readonly onFailure?: WasmSceneRuntimeFactoryOptions["onFailure"];
+  private readonly onSceneFailure?: WebHostSceneRuntimeOptions["onSceneFailure"];
+  private readonly capabilities = resolveWasmEngineCapabilities();
+  private executionMode: WasmExecutionMode = "worker";
+  private stackProfile = effectiveStackProfile({});
   private readonly onSceneResize?: (event: WasmSceneResizeEvent) => void;
   private readonly workerModuleURL: string | URL;
   private readonly executionModePreference: WasmExecutionModePreference;
@@ -167,7 +169,6 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
     disposed: boolean;
     pending: boolean;
   };
-  private readonly sharedQueueError?: unknown;
   private readonly pauseCell?: SharedArrayBuffer;
   private readonly onInputWritten?: (event: WasmSceneInputWrittenEvent) => void;
 
@@ -177,6 +178,7 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
   private executor?: MainThreadWasmExecutor;
   private didMount = false;
   private runtimeDisposed = false;
+  private stopped = false;
   private suspended = false;
 
   constructor(
@@ -186,7 +188,6 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
   ) {
     let inputQueue: SharedInputQueueBuffers | undefined;
     let inputWriter: SharedInputQueueWriter | undefined;
-    let sharedQueueError: unknown;
     let pauseCell: SharedArrayBuffer | undefined;
     const inputCapacityNotifier = {
       disposed: false,
@@ -199,10 +200,11 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
       inputQueue = createSharedInputQueue();
       inputWriter = new SharedInputQueueWriter(inputQueue);
       pauseCell = createWasmPauseCell();
-    } catch (error) {
+    } catch {
       // Not fatal here: the main-thread (JSPI) mode runs without
       // SharedArrayBuffer. Surfaced at mount if the worker mode needs it.
-      sharedQueueError = error;
+      inputQueue = undefined;
+      inputWriter = undefined;
     }
 
     // Input is streamed rather than all-or-nothing. A single ring write can
@@ -271,8 +273,10 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
       this.notifyInputOverflow(bytesWritten, bytesRemaining);
     };
 
-    this.bridge = options.bridge;
-    this.wasmURL = wasmURL;
+    this.wasiBridge = options.bridge as BrowserWASIBridge | undefined;
+    this.wasmURL = new URL(wasmURL.href);
+    this.onFailure = factoryOptions.onFailure;
+    this.onSceneFailure = options.onSceneFailure;
     this.onSceneResize = factoryOptions.onSceneResize;
     this.workerModuleURL = factoryOptions.workerModuleURL ?? workerModuleURL;
     this.executionModePreference = factoryOptions.executionMode ?? "auto";
@@ -280,7 +284,6 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
     this.inputWriter = inputWriter;
     this.inputRouter = inputRouter;
     this.inputCapacityNotifier = inputCapacityNotifier;
-    this.sharedQueueError = sharedQueueError;
     this.pauseCell = pauseCell;
     this.onInputWritten = onInputWritten;
   }
@@ -311,6 +314,7 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
   }
 
   protected override onRuntimeSuspensionChange(suspended: boolean): void {
+    if (this.stopped) return;
     this.suspended = suspended;
     if (this.pauseCell) {
       setWasmPauseCellPaused(this.pauseCell, suspended);
@@ -319,17 +323,40 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
   }
 
   override async mount(): Promise<void> {
-    if (this.runtimeDisposed) return;
+    if (this.didMount || this.runtimeDisposed) return;
+    this.didMount = true;
     await super.mount();
-    if (this.didMount || this.runtimeDisposed) {
+    if (this.runtimeDisposed) return;
+    this.executionMode = resolveWasmExecutionMode(
+      this.executionModePreference,
+      this.capabilities,
+      this.inputQueue !== undefined && this.inputWriter !== undefined,
+    );
+    const bridge = this.wasiBridge;
+    if (!bridge) {
+      this.fail(
+        executionFailure(
+          "SwiftTUI WASI browser runtime requires a WASI bridge.",
+          "setup",
+        ),
+      );
       return;
     }
-
-    this.didMount = true;
-    this.detachBridgeInputListener = this.bridge?.stdin.consume((chunk) => {
+    const environment = {
+      ...(this.executionMode === "main-thread"
+        ? mainThreadStackProfileEnvironmentDefaults(this.capabilities)
+        : {}),
+      ...bridge.environment,
+    };
+    this.stackProfile = effectiveStackProfile(environment);
+    // consume() immediately drains the style, pointer and resize controls
+    // queued during mount. Pick the live destination before attaching it.
+    if (this.executionMode === "main-thread")
+      this.prepareMainThreadExecutor(bridge, environment);
+    this.detachBridgeInputListener = bridge.stdin.consume((chunk) => {
       return this.inputRouter.route(chunk);
     });
-    this.detachResizeListener = this.bridge?.subscribeResize(
+    this.detachResizeListener = bridge.subscribeResize(
       (columns, rows, cellWidth, cellHeight) => {
         this.onSceneResize?.({
           sceneId: this.descriptor.id,
@@ -341,93 +368,78 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
       },
     );
 
-    const initialColumns =
-      Number(this.bridge?.environment.SWIFTTUI_COLUMNS ?? "0") || 0;
-    const initialRows =
-      Number(this.bridge?.environment.SWIFTTUI_ROWS ?? "0") || 0;
-    if (!this.bridge && initialColumns > 0 && initialRows > 0) {
-      this.onSceneResize?.({
-        sceneId: this.descriptor.id,
-        columns: initialColumns,
-        rows: initialRows,
-      });
-    }
-
-    if (!this.bridge) {
-      this.writeOutput(
-        "\r\nSwiftTUI WASI browser runtime requires a WASI bridge.\r\n",
-      );
-      return;
-    }
-
-    const mode = resolveWasmExecutionMode(
-      this.executionModePreference,
-      resolveWasmEngineCapabilities(),
-      this.inputQueue !== undefined && this.inputWriter !== undefined,
-    );
-    if (mode === "main-thread") {
-      this.startMainThreadExecutor();
+    if (this.runtimeDisposed) return;
+    if (this.executor) {
+      this.executor.start();
       return;
     }
 
     if (!this.inputQueue || !this.inputWriter) {
-      if (this.sharedQueueError !== undefined) {
-        console.error(
-          "[SwiftTUIWeb] failed to create shared stdin queue",
-          this.sharedQueueError,
-        );
-      }
-      this.writeOutput(
-        "\r\n[wasi.profile.requiresSharedMemory] SwiftTUI WASI browser runtime requires SharedArrayBuffer-backed stdin. Serve the app with COOP/COEP headers.\r\n",
+      this.fail(
+        executionFailure(
+          "[wasi.profile.requiresSharedMemory] SwiftTUI WASI browser runtime requires SharedArrayBuffer-backed stdin. Serve the app with COOP/COEP headers.",
+          "setup",
+        ),
       );
       return;
     }
 
     try {
-      this.worker = new Worker(this.workerModuleURL, { type: "module" });
-    } catch (error) {
-      this.bridge.stderr.write(`\nwasi.worker.startFailed: ${String(error)}\n`);
-      this.stopExecution();
-      return;
-    }
-    this.worker.addEventListener(
-      "message",
-      (event: MessageEvent<WorkerMessage>) => {
-        this.handleWorkerMessage(event.data);
-      },
-    );
-    this.worker.addEventListener("error", (event) => {
-      if (this.runtimeDisposed) return;
-      this.bridge?.stderr.write(
-        `\nwasi.worker.startFailed: ${event.message || "failed to load worker module"}\n`,
+      const worker = new Worker(this.workerModuleURL, { type: "module" });
+      this.worker = worker;
+      worker.addEventListener(
+        "message",
+        (event: MessageEvent<WasmSceneWorkerResponse>) => {
+          if (this.worker === worker) this.handleWorkerMessage(event.data);
+        },
       );
-      this.stopExecution();
-    });
-
-    const environment = { ...this.bridge.environment };
-
-    const message: WorkerStartMessage = {
-      type: "start",
-      wasmURL: this.wasmURL.href,
-      environment,
-      inputQueue: this.inputQueue,
-      pauseCell: this.pauseCell,
-    };
-    this.worker.postMessage(message);
+      worker.addEventListener("error", (event) => {
+        // Report the bounded version once, without forwarding a URL-bearing
+        // worker exception to the parent page's uncaught error handler.
+        event.preventDefault();
+        if (this.worker !== worker) return;
+        this.fail(
+          executionFailure(
+            event.error ?? (event.message || "Failed to load worker module"),
+            "worker",
+          ),
+        );
+      });
+      worker.addEventListener("messageerror", () => {
+        if (this.worker === worker)
+          this.fail(
+            executionFailure("Could not read the worker response.", "worker"),
+          );
+      });
+      const message: StartWasmSceneWorkerMessage = {
+        type: "start",
+        wasmURL: this.wasmURL.href,
+        environment,
+        inputQueue: this.inputQueue,
+        pauseCell: this.pauseCell,
+        identifyModule: !!this.onFailure,
+      };
+      worker.postMessage(message);
+    } catch (error) {
+      this.fail(executionFailure(error, "worker"));
+    }
   }
 
   override dispose(): void {
     if (this.runtimeDisposed) return;
     this.runtimeDisposed = true;
-    this.inputCapacityNotifier.disposed = true;
-    this.detachBridgeInputListener?.();
-    this.detachResizeListener?.();
     this.stopExecution();
     super.dispose();
   }
 
   private stopExecution(): void {
+    if (this.stopped) return;
+    this.stopped = true;
     this.inputCapacityNotifier.disposed = true;
+    this.inputRouter.route = () => false;
+    this.detachBridgeInputListener?.();
+    this.detachResizeListener?.();
+    this.wasiBridge?.stdin.close();
     this.inputWriter?.close();
     // Inactive retained scenes can be parked in Atomics.wait on this cell.
     // Wake that wait as well as stdin before terminating the worker so its
@@ -439,37 +451,18 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
     this.executor = undefined;
   }
 
-  private startMainThreadExecutor(): void {
-    const bridge = this.bridge;
-    if (!bridge) {
-      return;
-    }
+  private prepareMainThreadExecutor(
+    bridge: BrowserWASIBridge,
+    environment: Record<string, string>,
+  ): void {
     const executor = new MainThreadWasmExecutor({
       wasmURL: this.wasmURL.href,
-      environment: {
-        ...mainThreadStackProfileEnvironmentDefaults(
-          resolveWasmEngineCapabilities(),
-        ),
-        ...bridge.environment,
-      },
-      onStdout: (chunk) => bridge.stdout.write(chunk),
-      onStderr: (chunk) => bridge.stderr.write(chunk),
-      onExit: (code) => {
-        if (this.runtimeDisposed) return;
-        if (code !== 0) {
-          bridge.stderr.write(
-            `\nSwiftTUI WASI app exited with code ${code}.\n`,
-          );
-        }
-        this.stopExecution();
-      },
-      onError: (message) => {
-        if (this.runtimeDisposed) return;
-        bridge.stderr.write(
-          `\nFailed to start SwiftTUI WASI app: ${message}\n`,
-        );
-        this.stopExecution();
-      },
+      environment,
+      identifyModule: !!this.onFailure,
+      onStdout: (chunk) => !this.stopped && bridge.stdout.write(chunk),
+      onStderr: (chunk) => !this.stopped && bridge.stderr.write(chunk),
+      onExit: (code, failure) => this.exit(code, failure),
+      onError: (_, failure) => this.fail(failure),
     });
     this.executor = executor;
     this.inputRouter.route = (chunk) => {
@@ -483,32 +476,88 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
       return true;
     };
     executor.setSuspended(this.suspended);
-    executor.start();
   }
 
-  private handleWorkerMessage(message: WorkerMessage): void {
-    if (this.runtimeDisposed) return;
+  private handleWorkerMessage(message: WasmSceneWorkerResponse): void {
+    if (this.stopped) return;
     switch (message.type) {
       case "stdout":
-        this.bridge?.stdout.write(message.chunk);
+        this.wasiBridge?.stdout.write(message.chunk);
         break;
       case "stderr":
-        this.bridge?.stderr.write(message.chunk);
+        this.wasiBridge?.stderr.write(message.chunk);
         break;
       case "exit":
-        if (message.code !== 0) {
-          this.bridge?.stderr.write(
-            `\nSwiftTUI WASI app exited with code ${message.code}.\n`,
-          );
-        }
-        this.stopExecution();
+        this.exit(message.code, message.failure);
         break;
       case "error":
-        this.bridge?.stderr.write(
-          `\nFailed to start SwiftTUI WASI app: ${message.message}\n`,
+        // Older workers may send the message alone. Bound fields from custom
+        // workers too, before any of them reach a callback or the page.
+        this.fail(
+          executionFailure(message, message.phase ?? "worker", message),
         );
-        this.stopExecution();
         break;
+    }
+  }
+
+  private exit(code: number, failure?: WasmExecutionFailure): void {
+    if (code === 0) {
+      this.stopExecution();
+      return;
+    }
+    this.fail(
+      executionFailure(
+        {
+          name: "WASIProcExit",
+          message: `SwiftTUI WASI app exited with code ${code}.`,
+        },
+        "run",
+        failure,
+      ),
+    );
+  }
+
+  private fail(failure: WasmExecutionFailure): void {
+    if (this.stopped) return;
+    this.stopExecution();
+    const { byteLength, sha256, ...details } = failure;
+    const prefix =
+      details.phase === "worker"
+        ? "wasi.worker.startFailed"
+        : `SwiftTUI WASI failure (${details.phase})`;
+    const summary = `${prefix}: ${details.message.split(/[\r\n]/, 1)[0]}`;
+    // A Swift fatal error may explain an otherwise generic WASM trap. Capture
+    // only the page's existing diagnostic before writing our own trailer.
+    const previousOutput = this.displayedOutput;
+    try {
+      if (this.wasiBridge) this.wasiBridge.stderr.write(`\n${summary}\n`);
+      else this.writeOutput(summary);
+    } catch {
+      // A throwing subscriber must not prevent cleanup and retry.
+      console.warn("[SwiftTUIWeb] WASI error output failed");
+    }
+    try {
+      this.onSceneFailure?.(summary, previousOutput);
+    } catch {
+      console.warn("[SwiftTUIWeb] WASI scene failure handler threw");
+    }
+    if (this.onFailure)
+      void this.reportFailure({
+        ...details,
+        sceneId: this.descriptor.id.slice(0, 256),
+        executionMode: this.executionMode,
+        capabilities: this.capabilities,
+        stackProfile: this.stackProfile,
+        wasm: { file: wasmFile(this.wasmURL), byteLength, sha256 },
+      });
+  }
+
+  private async reportFailure(failure: WasmSceneFailure): Promise<void> {
+    try {
+      await this.onFailure?.(failure);
+    } catch {
+      // Diagnostic observers cannot prevent cleanup or trigger another failure.
+      console.warn("[SwiftTUIWeb] WASI failure observer threw");
     }
   }
 }

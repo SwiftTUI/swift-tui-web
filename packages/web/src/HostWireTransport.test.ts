@@ -6,6 +6,7 @@ import {
   encodeMouseInputMessage,
   encodePointerCapabilitiesControlMessage,
   encodeResyncControlMessage,
+  type HostWireAccessibilityNode,
   type HostWireFrame,
   MAX_OUTSTANDING_IMAGE_RECOVERY_IDS,
   SUPPORTED_HOST_WIRE_VERSION,
@@ -139,6 +140,117 @@ test("decoder accepts accessibility trees", () => {
       isFocused: false,
     },
   ]);
+});
+
+function accessibilityFrame(tree: unknown[], delta = false) {
+  return encoder.encode(
+    `\u001esurface:${JSON.stringify({
+      version: 4,
+      epoch: 1,
+      width: 1,
+      height: 1,
+      styles: [null],
+      ...(delta
+        ? { encoding: "delta", gen: 2, baselineGen: 1, deltaRows: [] }
+        : { gen: 1, rows: [[]] }),
+      accessibilityTree: tree,
+    })}\n`,
+  );
+}
+
+test("full and delta trees expand nested paths within each record and keep literal nodes", () => {
+  const output = new WebHostOutputDecoder();
+  const group = { role: "group", rect: [0, 0, 1, 1] } satisfies Pick<
+    HostWireAccessibilityNode,
+    "role" | "rect"
+  >;
+  const control = {
+    ...group,
+    role: "button",
+    actionTarget: "opaque#1",
+    actions: ["activate"],
+    properties: { labelledBy: ["label"] },
+  } satisfies Omit<HostWireAccessibilityNode, "id">;
+  for (const delta of [false, true]) {
+    const root = delta ? "new" : "original";
+    const parent = `${root}/é/🪴`;
+    const suffix = "/a%2Fb/e\u0301//";
+    const label = { ...group, id: "label", parentId: root };
+    const bytes = accessibilityFrame(
+      [
+        { ...group, id: root },
+        { ...group, id: [0, "/é/🪴"] },
+        label,
+        { ...control, id: [1, suffix] },
+        { ...group, id: [0, "/"] },
+      ],
+      delta,
+    );
+    const split = bytes.indexOf(0xf0) + 1;
+    expect(output.feed(bytes.subarray(0, split))).toEqual([]);
+    const frame = surfaceFrame(output.feed(bytes.subarray(split))[0]);
+    expect(frame.accessibilityTree).toEqual([
+      { ...group, id: root },
+      { ...group, id: parent, parentId: root },
+      label,
+      { ...control, id: parent + suffix, parentId: parent },
+      { ...group, id: `${root}/`, parentId: root },
+    ]);
+  }
+});
+
+test("invalid relative paths request one repair without committing a partial frame", () => {
+  const group = { role: "group", rect: [0, 0, 1, 1] };
+  const root = { ...group, id: "root" };
+  const child = { ...group, id: [0, "/child"] };
+  const full = accessibilityFrame([root, child]);
+  const delta = accessibilityFrame([root, child], true);
+  for (const bad of [
+    { id: [] },
+    { id: [0] },
+    { id: [0, "/a", "extra"] },
+    { id: [-1, "/a"] },
+    { id: [0.5, "/a"] },
+    { id: ["0", "/a"] },
+    { id: [Number.MAX_SAFE_INTEGER + 1, "/a"] },
+    { id: [2, "/self"] },
+    { id: [3, "/forward"] },
+    { id: [0, null] },
+    { id: [0, ["/a"]] },
+    { id: [0, ""] },
+    { id: [0, "no slash"] },
+    { id: [0, "/a"], parentId: "root" },
+    { id: [0, "/a"], parentId: null },
+    { id: "literal", parentId: 0 },
+    { id: [1, "/valid"], role: null },
+  ]) {
+    const output = new WebHostOutputDecoder();
+    const baseline = surfaceFrame(output.feed(full)[0]);
+    const tree = [root, child, { ...group, ...bad }, root];
+    for (const isDelta of [true, false]) {
+      const malformed = accessibilityFrame(tree, isDelta);
+      expect(output.feed(malformed)).toEqual([
+        { type: "text", text: decoder.decode(malformed) },
+      ]);
+    }
+    expect(output.takeResyncRequest()).toEqual({ scope: "keyframe" });
+    expect(output.feed(delta)).toEqual([
+      { type: "surfaceDropped", reason: "staleBaseline" },
+    ]);
+    expect(output.takeResyncRequest()).toBeUndefined();
+    expect(baseline.accessibilityTree?.[1]?.id).toBe("root/child");
+    expect(output.feed(full)[0]?.type).toBe("surface");
+    expect(output.feed(delta)[0]?.type).toBe("surface");
+  }
+});
+
+test("a delta cannot resolve its first relative ID against the retained tree", () => {
+  const output = new WebHostOutputDecoder();
+  const group = { role: "group", rect: [0, 0, 1, 1] };
+  output.feed(accessibilityFrame([{ ...group, id: "root" }]));
+  const orphan = accessibilityFrame([{ ...group, id: [0, "/child"] }], true);
+  expect(output.feed(orphan)[0]?.type).toBe("text");
+  expect(output.takeResyncRequest()).toEqual({ scope: "keyframe" });
 });
 
 test("decoder accepts imperative accessibility announcements", () => {

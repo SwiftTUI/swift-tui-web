@@ -56,8 +56,13 @@ Within a few seconds the fixture's `/health` endpoint must be unreachable and
 the same command must be able to bind the port again.
 
 To inspect the fixture after building, run `bun packages/web/e2e/serve.ts`.
-Open `/compiled-wasm.html` at the printed address. The page waits for the
-Start accessibility scene button or a call to `window.__compiledWasm.start`.
+Open `/compiled-wasm.html` at the printed address. Choose an example or call
+`window.__compiledWasm.start`. The **Stress tests** disclosure holds Deep
+(96 wrappers) and Animation. The direct link `/compiled-wasm.html?scene=deep`
+starts the same Deep worker. A stopped scene stays stopped until you choose
+**Retry scene**, which creates a new runtime. Other scenes keep their state.
+Developer diagnostics for the last four failures are available through
+`window.__compiledWasm.snapshot().failures`.
 
 ### macOS WebKit navigation harness
 
@@ -91,6 +96,12 @@ scene, richer controls and nested scrolling. `build-wasm-fixture.ts` calls the
 public `@swifttui/build` entry point to capture the native scene manifest and
 compile, optimize, strip and validate the WASI module. The generated binary
 stays in `.build/`.
+
+`CompiledWasmDeep.browser.ts` runs in the regular browser suite. It checks
+paint and semantics at 96 wrappers, state across switches, producer-acknowledged
+resize, pause and resume, teardown, and explicit retry after a real WASM trap.
+Its finite workload makes no timing guarantee. The separate opt-in
+`JspiQualification` suite still measures input and page responsiveness.
 
 The journey uses `createWebHostApp`, `createWasmSceneRuntimeFactory` and
 `startWasmSceneWorker`. Keyboard and pointer events increment Swift `@State`;

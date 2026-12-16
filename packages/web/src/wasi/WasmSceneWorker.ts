@@ -4,7 +4,7 @@ import {
   SharedInputQueueReader,
 } from "./SharedInputQueue.ts";
 import { WasiPollScheduler } from "./WasiPollScheduler.ts";
-import { validateWasmExecutionProfile } from "./WasmExecutionProfile.ts";
+import { WasmExecution, type WasmExecutionFailure } from "./WasmExecution.ts";
 import {
   installPausableClockTimeGet,
   PausableMonotonicClock,
@@ -16,6 +16,8 @@ export interface StartWasmSceneWorkerMessage {
   wasmURL: string;
   environment: Record<string, string>;
   inputQueue: SharedInputQueueBuffers;
+  /** Capture the module hash only when a host requested diagnostics. */
+  identifyModule?: boolean;
   /**
    * Optional shared pause cell (see `createWasmPauseCell`). When present, the
    * main thread can suspend this scene: the worker parks between poll waits
@@ -33,9 +35,11 @@ export interface OutputWasmSceneWorkerMessage {
 export interface ExitWasmSceneWorkerMessage {
   type: "exit";
   code: number;
+  failure?: WasmExecutionFailure;
 }
 
-export interface ErrorWasmSceneWorkerMessage {
+export interface ErrorWasmSceneWorkerMessage
+  extends Partial<WasmExecutionFailure> {
   type: "error";
   message: string;
 }
@@ -47,13 +51,16 @@ export type WasmSceneWorkerResponse =
   | ErrorWasmSceneWorkerMessage;
 
 export function startWasmSceneWorker(): void {
+  let started = false;
   globalThis.addEventListener(
     "message",
     (event: MessageEvent<WasmSceneWorkerMessage>) => {
-      if (event.data.type !== "start") {
+      if (started || event.data.type !== "start") {
         return;
       }
 
+      // A retry gets a fresh worker, stdin ring and application instance.
+      started = true;
       void startWasmScene(event.data);
     },
   );
@@ -147,7 +154,7 @@ function installWasiPollScheduler(
     memory,
     stdin,
     fallbackPoll: (inPtr, outPtr, nsubscriptions, neventsPtr) =>
-      originalPoll(inPtr, outPtr, nsubscriptions, neventsPtr),
+      originalPoll(inPtr, outPtr, nsubscriptions, neventsPtr) as number,
     nowMilliseconds: pauseClock
       ? () => pauseClock.nowMilliseconds()
       : undefined,
@@ -164,6 +171,7 @@ function installWasiPollScheduler(
 async function startWasmScene(
   message: StartWasmSceneWorkerMessage,
 ): Promise<void> {
+  const execution = new WasmExecution(message.identifyModule);
   try {
     const stdin = new BlockingInputFileDescriptor(message.inputQueue);
     const wasiBridge = new WASI(
@@ -189,29 +197,29 @@ async function startWasmScene(
     );
     installWasiPollScheduler(wasiBridge, stdin, message.pauseCell);
 
-    const response = await fetch(message.wasmURL);
-    if (!response.ok) {
-      throw new Error(
-        `failed to load ${message.wasmURL}: ${response.status} ${response.statusText}`,
-      );
-    }
-
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    const module = await WebAssembly.compile(bytes);
-    validateWasmExecutionProfile(module, bytes, wasiBridge.wasiImport);
+    const module = await execution.compile(
+      message.wasmURL,
+      wasiBridge.wasiImport,
+    );
     const instance = await WebAssembly.instantiate(module, {
       wasi_snapshot_preview1: wasiBridge.wasiImport,
     });
 
-    const exitCode = wasiBridge.start(instance as WebAssembly.Instance);
+    execution.phase = "run";
+    // The command profile checked both memory and _start before instantiation.
+    const exitCode = wasiBridge.start(
+      instance as WebAssembly.Instance & Parameters<WASI["start"]>[0],
+    );
     postWorkerMessage({
       type: "exit",
       code: exitCode,
+      failure:
+        exitCode === 0 ? undefined : await execution.exitFailure(exitCode),
     });
   } catch (error) {
     postWorkerMessage({
       type: "error",
-      message: error instanceof Error ? error.message : String(error),
+      ...(await execution.failure(error)),
     });
   }
 }

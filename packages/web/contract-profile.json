@@ -6,8 +6,8 @@
     "swifttui.companion/1"
   ],
   "schema": "https://swifttui.dev/contracts/1/schemas/host.schema.json",
-  "schemaSHA256": "8d76a66024c1e65d03f075534ddfd6d2fd82db34f7706eae00cdcad9ee2b99d8",
+  "schemaSHA256": "3b03c2101e05bdc546972601e58e0604f48276d64a47dc07614366f13ef50c47",
   "generatedFiles": {
-    "packages/web/src/HostContract.generated.ts": "0be1fb7609ae2cd9cf89d19eba762223d5ca6cd7e9ab8213d7034793269ff110"
+    "packages/web/src/HostContract.generated.ts": "6bea95080171e4095df12a8f3061f948b1a98e81403976dc05c140f64b5b2a31"
   }
 }

@@ -1,3 +1,4 @@
+import { maximumDiagnosticText } from "./DiagnosticText.ts";
 import type { WebHostPaintScheduling } from "./SurfacePaintScheduler.ts";
 import {
   createWebHostAccessibilitySettings,
@@ -97,12 +98,16 @@ export interface WebHostAppOptions {
   paintScheduling?: WebHostPaintScheduling;
   /** Native preference controls, enabled by default. Disable only when the embedding supplies its own. */
   accessibilitySettings?: boolean;
+  /** Show the built-in selector for multiple scenes. Disable when the embedding supplies navigation. */
+  sceneNavigation?: boolean;
 }
 
 export interface WebHostAppController {
   scenes: WebHostSceneDescriptor[];
   selectedSceneId: string;
   switchScene(id: string): Promise<void>;
+  /** Recreate the selected failed scene. A healthy or already retrying scene is left alone. */
+  retryScene(): Promise<void>;
   setStyle(style: WebHostTerminalStyle): void;
   dispose(): Promise<void>;
 }
@@ -110,6 +115,17 @@ export interface WebHostAppController {
 type RuntimeFactory = (
   options: WebHostSceneRuntimeOptions,
 ) => WebHostSceneRuntime;
+
+interface SceneSession {
+  ready: Promise<void>;
+  bridge?: WebHostSceneBridge;
+  runtime?: WebHostSceneRuntime;
+}
+
+interface SceneFailure {
+  summary: string;
+  previousOutput?: string;
+}
 
 export async function createWebHostApp(
   options: WebHostAppOptions,
@@ -133,8 +149,14 @@ export async function createWebHostApp(
     sceneFrame: options.sceneFrame,
     paintScheduling: options.paintScheduling,
     accessibilitySettings: options.accessibilitySettings,
+    sceneNavigation: options.sceneNavigation,
   });
-  await controller.initialize();
+  try {
+    await controller.initialize();
+  } catch (error) {
+    await controller.dispose();
+    throw error;
+  }
   return controller;
 }
 
@@ -149,8 +171,10 @@ class InternalWebHostAppController implements WebHostAppController {
   private readonly embeddedHost?: WebHostEmbeddedHostConfig;
   private readonly bridgeFactory?: WebHostBridgeFactory;
   private readonly sceneRuntimeFactory: RuntimeFactory;
-  private readonly runtimes = new Map<string, WebHostSceneRuntime>();
-  private readonly bridges = new Map<string, WebHostSceneBridge>();
+  private readonly sessions = new Map<string, SceneSession>();
+  private readonly failures = new Map<string, SceneFailure>();
+  private failurePanel?: HTMLElement;
+  private selection = 0;
   private readonly suspendHiddenScenes?: boolean;
   private readonly sceneFrame: WebHostSceneFrameMode;
   private readonly paintScheduling?: WebHostPaintScheduling;
@@ -177,6 +201,7 @@ class InternalWebHostAppController implements WebHostAppController {
     sceneFrame?: WebHostSceneFrameMode;
     paintScheduling?: WebHostPaintScheduling;
     accessibilitySettings?: boolean;
+    sceneNavigation?: boolean;
   }) {
     this.mount = options.mount;
     const settingsEnabled = options.accessibilitySettings ?? true;
@@ -222,7 +247,9 @@ class InternalWebHostAppController implements WebHostAppController {
       this.sceneRoot.style.display = "block";
     }
     const document = this.mount.ownerDocument;
-    if (document && (settingsEnabled || this.scenes.length > 1)) {
+    const showNavigation =
+      this.scenes.length > 1 && (options.sceneNavigation ?? true);
+    if (document && (settingsEnabled || showNavigation)) {
       const appRoot = document.createElement("div");
       appRoot.className = "webhost-app";
       Object.assign(appRoot.style, {
@@ -232,7 +259,7 @@ class InternalWebHostAppController implements WebHostAppController {
         height: "100%",
         minHeight: "0",
       });
-      if (this.scenes.length > 1) {
+      if (showNavigation) {
         const label = document.createElement("label");
         label.textContent = "Scene ";
         const select = document.createElement("select");
@@ -252,11 +279,12 @@ class InternalWebHostAppController implements WebHostAppController {
           try {
             await this.switchScene(select.value);
           } catch {
+            select.value = this.selectedSceneId;
             status.textContent =
               "Unable to open this scene. Try selecting it again.";
           } finally {
             select.disabled = false;
-            select.focus({ preventScroll: true });
+            if (!this.disposed) select.focus({ preventScroll: true });
           }
         });
         this.sceneNavigation = select;
@@ -282,7 +310,6 @@ class InternalWebHostAppController implements WebHostAppController {
 
   async initialize(): Promise<void> {
     this.installVisibilityListener();
-    await this.ensureRuntime(this.selectedSceneId);
     await this.switchScene(this.selectedSceneId);
   }
 
@@ -293,15 +320,37 @@ class InternalWebHostAppController implements WebHostAppController {
       throw new Error(`Unknown scene: ${id}`);
     }
 
-    for (const [sceneId, runtime] of this.runtimes) {
-      runtime.setVisible(sceneId === id);
-    }
-
-    const runtime = await this.ensureRuntime(id);
-    if (this.disposed) return;
-    runtime.setVisible(true);
+    // Keep the previous scene usable if construction rejects. A slow mount
+    // cannot override a newer selection or revive a disposed controller.
+    const selection = ++this.selection;
+    if (!this.failures.has(id)) await this.ensureRuntime(descriptor);
+    if (this.disposed || selection !== this.selection) return;
     this.selectedSceneId = id;
     if (this.sceneNavigation) this.sceneNavigation.value = id;
+    for (const [sceneId, { runtime }] of this.sessions) {
+      runtime?.setVisible(sceneId === id);
+    }
+    this.showFailure();
+  }
+
+  async retryScene(): Promise<void> {
+    if (this.disposed) throw new Error("SwiftTUI host is disposed");
+    const id = this.selectedSceneId;
+    const failure = this.failures.get(id);
+    if (!failure) return;
+    this.failures.delete(id);
+    // A newer switch can supersede this retry and then reject, leaving
+    // the replacement visible without either switch updating the panel.
+    this.showFailure();
+    try {
+      await this.switchScene(id);
+    } catch (error) {
+      if (!this.disposed && !this.failures.has(id)) {
+        this.failures.set(id, failure);
+        if (this.selectedSceneId === id) this.showFailure();
+      }
+      throw error;
+    }
   }
 
   setStyle(style: WebHostTerminalStyle): void {
@@ -310,8 +359,8 @@ class InternalWebHostAppController implements WebHostAppController {
     this.style = merged;
     this.accessibilitySettings?.update(this.style);
 
-    for (const runtime of this.runtimes.values()) {
-      runtime.setStyle(this.style);
+    for (const { runtime } of this.sessions.values()) {
+      runtime?.setStyle(this.style);
     }
     this.applyHostFrameStyle();
   }
@@ -321,15 +370,20 @@ class InternalWebHostAppController implements WebHostAppController {
     this.disposed = true;
     this.detachVisibilityListener?.();
     this.detachVisibilityListener = undefined;
-    for (const runtime of this.runtimes.values()) {
-      runtime.dispose();
+    const errors: unknown[] = [];
+    for (const id of this.sessions.keys()) {
+      try {
+        this.releaseSession(id);
+      } catch (error) {
+        // A custom runtime must not strand the workers of other scenes.
+        errors.push(error);
+      }
     }
-    for (const bridge of this.bridges.values()) {
-      bridge.dispose();
-    }
-    this.runtimes.clear();
-    this.bridges.clear();
+    this.failures.clear();
+    this.failurePanel = undefined;
     this.mount.replaceChildren();
+    if (errors.length)
+      throw new AggregateError(errors, "Scene disposal failed");
   }
 
   private installVisibilityListener(): void {
@@ -339,8 +393,8 @@ class InternalWebHostAppController implements WebHostAppController {
     }
     const listener = (): void => {
       const visible = !visibilityDocument.hidden;
-      for (const runtime of this.runtimes.values()) {
-        runtime.setDocumentVisible(visible);
+      for (const { runtime } of this.sessions.values()) {
+        runtime?.setDocumentVisible(visible);
       }
     };
     visibilityDocument.addEventListener("visibilitychange", listener);
@@ -349,38 +403,133 @@ class InternalWebHostAppController implements WebHostAppController {
     };
   }
 
-  private async ensureRuntime(id: string): Promise<WebHostSceneRuntime> {
-    if (this.disposed) throw new Error("SwiftTUI host is disposed");
-    const existing = this.runtimes.get(id);
-    if (existing) {
-      return existing;
-    }
+  private ensureRuntime(descriptor: WebHostSceneDescriptor): Promise<void> {
+    const id = descriptor.id;
+    const existing = this.sessions.get(id);
+    if (existing) return existing.ready;
+    // Reserve the slot before running any embedder code. A factory can
+    // synchronously switch scenes, report a failure, or dispose the host.
+    const session: SceneSession = {
+      ready: Promise.resolve().then(() =>
+        this.mountSession(descriptor, session),
+      ),
+    };
+    this.sessions.set(id, session);
+    return session.ready;
+  }
 
-    const descriptor = this.scenes.find((scene) => scene.id === id);
-    if (!descriptor) {
-      throw new Error(`Unknown scene: ${id}`);
+  private async mountSession(
+    descriptor: WebHostSceneDescriptor,
+    session: SceneSession,
+  ): Promise<void> {
+    const id = descriptor.id;
+    const current = () => this.sessions.get(id) === session;
+    if (!current()) return;
+    try {
+      const bridge = this.makeBridge(id, descriptor);
+      if (!current()) {
+        bridge.dispose();
+        return;
+      }
+      session.bridge = bridge;
+      const runtime = this.sceneRuntimeFactory({
+        mount: this.sceneRoot,
+        descriptor,
+        style: this.style,
+        bridge,
+        onInput: (chunk) => bridge.sendInput(chunk),
+        onSceneFailure: (summary, previousOutput) => {
+          if (this.disposed || !current()) return;
+          // Never restart a program just because its scene was reselected.
+          this.failures.set(id, {
+            summary: summary.slice(0, 1024),
+            previousOutput: previousOutput?.slice(-maximumDiagnosticText),
+          });
+          try {
+            this.releaseSession(id);
+          } finally {
+            if (!this.disposed && this.selectedSceneId === id)
+              this.showFailure();
+          }
+        },
+        suspendWhenHidden: this.suspendHiddenScenes,
+        sceneFrame: this.sceneFrame,
+        paintScheduling: this.paintScheduling,
+      });
+      if (!current()) {
+        runtime.dispose();
+        return;
+      }
+      session.runtime = runtime;
+      await runtime.mount();
+      if (!current()) return;
+      runtime.setVisible(id === this.selectedSceneId);
+      if (current() && this.visibilityDocument)
+        runtime.setDocumentVisible(!this.visibilityDocument.hidden);
+    } catch (error) {
+      if (current()) this.releaseSession(id);
+      throw error;
     }
+  }
 
-    const bridge = this.makeBridge(id, descriptor);
-    const runtime = this.sceneRuntimeFactory({
-      mount: this.sceneRoot,
-      descriptor,
-      style: this.style,
-      bridge,
-      onInput: (chunk) => bridge.sendInput(chunk),
-      suspendWhenHidden: this.suspendHiddenScenes,
-      sceneFrame: this.sceneFrame,
-      paintScheduling: this.paintScheduling,
+  private releaseSession(id: string): void {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    this.sessions.delete(id);
+    try {
+      session.runtime?.dispose();
+    } finally {
+      session.bridge?.dispose();
+    }
+  }
+
+  private showFailure(): void {
+    this.failurePanel?.remove();
+    this.failurePanel = undefined;
+    const id = this.selectedSceneId;
+    const failure = this.failures.get(id);
+    const document = this.mount.ownerDocument;
+    if (!failure || !document) return;
+
+    const panel = document.createElement("section");
+    panel.className = "webhost-scene webhost-scene--failed";
+    panel.dataset.sceneId = id;
+    Object.assign(panel.style, {
+      overflow: "auto",
+      color: "#fff",
+      background: "#402020",
+      padding: "8px",
     });
-
-    this.bridges.set(id, bridge);
-    this.runtimes.set(id, runtime);
-    await runtime.mount();
-    runtime.setVisible(id === this.selectedSceneId);
-    if (this.visibilityDocument) {
-      runtime.setDocumentVisible(!this.visibilityDocument.hidden);
+    const diagnostic = document.createElement("p");
+    diagnostic.className = "webhost-scene__diagnostic";
+    diagnostic.setAttribute("role", "status");
+    diagnostic.textContent = failure.summary;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Retry scene";
+    retry.addEventListener("click", async () => {
+      if (this.failurePanel !== panel) return;
+      retry.disabled = true;
+      try {
+        await this.retryScene();
+      } catch {
+        // retryScene restores the diagnostic and a fresh button on rejection.
+      }
+    });
+    panel.append(diagnostic, retry);
+    if (failure.previousOutput?.trim()) {
+      const details = document.createElement("details");
+      const label = document.createElement("summary");
+      label.textContent = "Application output";
+      const output = document.createElement("pre");
+      output.textContent = failure.previousOutput;
+      output.style.whiteSpace = "pre-wrap";
+      output.style.overflowWrap = "anywhere";
+      details.append(label, output);
+      panel.append(details);
     }
-    return runtime;
+    this.sceneRoot.appendChild(panel);
+    this.failurePanel = panel;
   }
 
   private makeBridge(

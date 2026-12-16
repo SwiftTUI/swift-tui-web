@@ -2,18 +2,70 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>Compiled Swift WASM journey</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SwiftTUI · WebAssembly examples</title>
     <link rel="stylesheet" href="/style.css">
     <style>
-      #wasm-mount { width: 640px; height: 240px; }
+      body {
+        margin: 1rem;
+        background: #f6f7fa;
+        color: #19263a;
+      }
+      nav, #scenes, #stress[open] {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      nav { margin-bottom: 0.75rem; font: 1rem/1.4 system-ui, sans-serif; }
+      nav button, nav summary {
+        font: inherit;
+        font-size: 0.875rem;
+        cursor: pointer;
+        padding: 0.35rem 0.7rem;
+        border: 1px solid #b3becc;
+        border-radius: 0.4rem;
+        background: white;
+        color: inherit;
+      }
+      nav button:hover, nav summary:hover { background: #edf1fc; }
+      nav button[aria-pressed="true"] { color: white; background: #224eb5; border-color: #224eb5; }
+      nav button:disabled { cursor: default; color: #616d80; background: #edf0f5; }
+      #stress[open] { flex-basis: 100%; }
+      #stress p { margin: 0; font-size: 0.875rem; }
+      #wasm-mount { width: 640px; height: 240px; max-width: 100%; color: white; }
+      #start-error { color: #872320; font: 1rem/1.5 system-ui, sans-serif; }
+      #wasm-mount:has(.placeholder) {
+        display: grid;
+        place-items: center;
+        background: #111827;
+      }
+      .placeholder { margin: 1rem; font: 0.95rem ui-monospace, monospace; }
     </style>
   </head>
   <body>
-    <button id="alpha">Alpha scene</button>
-    <button id="beta">Beta scene</button>
-    <button id="start-accessibility">Start accessibility scene</button>
-    <button id="dispose">Dispose app</button>
-    <div id="wasm-mount"></div>
+    <nav aria-label="SwiftTUI scenes">
+      <div id="scenes" role="group" aria-label="Examples">
+        <strong>Examples</strong>
+        <button id="alpha" data-scene="alpha">Alpha scene</button>
+        <button id="beta" data-scene="beta">Beta scene</button>
+        <button data-scene="controls">Controls</button>
+        <button data-scene="images">Images</button>
+        <button data-scene="reading">Reading</button>
+        <button data-scene="scrolling">Scrolling</button>
+        <button id="start-accessibility" data-scene="accessibility">Start accessibility scene</button>
+      </div>
+      <details id="stress">
+        <summary>Stress tests</summary>
+        <p>These scenes can reach browser limits. Choose any example to return.</p>
+        <button data-scene="deep">Deep (96 wrappers)</button>
+        <button data-scene="animation">Animation (16 × 16)</button>
+      </details>
+      <button id="dispose" disabled>Dispose app</button>
+      <a id="reload" href="compiled-wasm.html" hidden>Reload demo</a>
+    </nav>
+    <p id="start-error" role="status" hidden>Unable to open this scene. Choose another example or try again.</p>
+    <div id="wasm-mount"><p class="placeholder">Choose an example to start SwiftTUI.</p></div>
     <script type="module" src="/compiled-wasm.js"></script>
   </body>
 </html>

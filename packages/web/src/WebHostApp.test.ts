@@ -7,6 +7,7 @@ import type {
   WebHostTerminalStyle,
 } from "./WebHostTerminalStyle.ts";
 import type { WebSocketSceneSocket } from "./WebSocketSceneBridge.ts";
+import { BrowserWASIBridge } from "./wasi/BrowserWASIBridge.ts";
 
 class FakeRuntime {
   readonly descriptorId: string;
@@ -120,6 +121,250 @@ test("app controller switches scenes and propagates active styles", async () => 
   await controller.dispose();
   expect(dashboardRuntime?.disposed).toBe(true);
   expect(controlsRuntime?.disposed).toBe(true);
+});
+
+test("a failed session stays stopped across switches and only an explicit retry replaces it", async () => {
+  const sessions: Array<{
+    runtime: FakeRuntime;
+    bridge: BrowserWASIBridge;
+    fail: (summary: string) => void;
+  }> = [];
+  const controller = await createWebHostApp({
+    mount: makeElement("div") as unknown as HTMLElement,
+    createElement: (tag) => makeElement(tag) as unknown as HTMLElement,
+    manifest: [
+      { id: "alpha", isDefault: true },
+      { id: "deep", isDefault: false },
+    ],
+    sceneRuntimeFactory(options) {
+      const runtime = new FakeRuntime(options.descriptor.id);
+      if (!options.onSceneFailure) throw new Error("Missing failure handler");
+      sessions.push({
+        runtime,
+        bridge: options.bridge as BrowserWASIBridge,
+        fail: options.onSceneFailure,
+      });
+      return runtime as never;
+    },
+  });
+  await controller.switchScene("deep");
+  await controller.switchScene("alpha");
+  const [healthy, failed] = sessions;
+  if (!healthy || !failed) throw new Error("Missing initial scene sessions");
+  failed.fail("late failure in hidden scene");
+  expect(failed.runtime.disposed).toBe(true);
+  expect(failed.bridge.stdin.write("closed")).toBe(false);
+  expect(healthy.runtime.visible).toBe(true);
+  expect(healthy.runtime.disposed).toBe(false);
+  await controller.retryScene(); // Does not disturb the active healthy scene.
+  await controller.switchScene("deep");
+  await controller.switchScene("alpha");
+  await controller.switchScene("deep");
+  expect(sessions).toHaveLength(2);
+  expect(controller.selectedSceneId).toBe("deep");
+
+  await Promise.all([controller.retryScene(), controller.retryScene()]);
+  expect(sessions).toHaveLength(3);
+  const replacement = sessions[2];
+  if (!replacement) throw new Error("Missing replacement scene");
+  expect(replacement.runtime.visible).toBe(true);
+  expect(replacement.bridge).not.toBe(failed.bridge);
+  failed.fail("late error from old worker");
+  expect(replacement.runtime.disposed).toBe(false);
+  await controller.switchScene("alpha");
+  expect(healthy.runtime.mountCount).toBe(1);
+  await controller.dispose();
+  expect(replacement.runtime.disposed).toBe(true);
+  expect(replacement.bridge.stdin.write("closed")).toBe(false);
+  await expect(controller.retryScene()).rejects.toThrow("disposed");
+});
+
+test("a successful retry clears the failure panel even when a newer switch rejects", async () => {
+  const panels = new Set<unknown>();
+  const createElement = (tag: string) =>
+    ({
+      ...makeElement(tag),
+      append() {},
+      addEventListener() {},
+      appendChild(panel: unknown) {
+        panels.add(panel);
+      },
+      remove() {
+        panels.delete(this);
+      },
+    }) as unknown as HTMLElement;
+  const mount = makeElement("div");
+  mount.ownerDocument = { createElement };
+  const sessions: Array<{
+    runtime: FakeRuntime;
+    fail: (summary: string) => void;
+  }> = [];
+  let rejectRetry = false;
+  const controller = await createWebHostApp({
+    mount: mount as unknown as HTMLElement,
+    createElement,
+    accessibilitySettings: false,
+    sceneNavigation: false,
+    manifest: [
+      { id: "alpha", isDefault: true },
+      { id: "beta", isDefault: false },
+    ],
+    sceneRuntimeFactory({ descriptor: { id }, onSceneFailure }) {
+      if (id === "beta") throw new Error("beta construction failed");
+      if (rejectRetry) throw new Error("retry construction failed");
+      if (!onSceneFailure) throw new Error("Missing failure handler");
+      const runtime = new FakeRuntime(id);
+      sessions.push({ runtime, fail: onSceneFailure });
+      return runtime as never;
+    },
+  });
+
+  sessions[0]?.fail("alpha stopped");
+  expect(panels.size).toBe(1);
+  rejectRetry = true;
+  await expect(controller.retryScene()).rejects.toThrow(
+    "retry construction failed",
+  );
+  expect(panels.size).toBe(1);
+  rejectRetry = false;
+  await Promise.all([
+    controller.retryScene(),
+    expect(controller.switchScene("beta")).rejects.toThrow(
+      "beta construction failed",
+    ),
+  ]);
+  expect(controller.selectedSceneId).toBe("alpha");
+  expect(sessions[1]?.runtime.visible).toBe(true);
+  expect(panels.size).toBe(0);
+  await controller.dispose();
+});
+
+for (const phase of ["bridge", "runtime"] as const) {
+  test(`disposal in the ${phase} factory cancels the pending mount`, async () => {
+    const runtimes: FakeRuntime[] = [];
+    const bridges: BrowserWASIBridge[] = [];
+    const rejectRetry = false;
+    const controller = await createWebHostApp({
+      mount: makeElement("div") as unknown as HTMLElement,
+      createElement: (tag) => makeElement(tag) as unknown as HTMLElement,
+      manifest: [
+        { id: "alpha", isDefault: true },
+        { id: "beta", isDefault: false },
+      ],
+      bridgeFactory({ sceneId }) {
+        const bridge = new BrowserWASIBridge({ sceneId, columns: 4, rows: 2 });
+        bridges.push(bridge);
+        if (phase === "bridge" && sceneId === "beta") void controller.dispose();
+        return bridge;
+      },
+      sceneRuntimeFactory({ descriptor: { id } }) {
+        const runtime = new FakeRuntime(id);
+        runtimes.push(runtime);
+        if (phase === "runtime" && id === "beta") void controller.dispose();
+        return runtime as never;
+      },
+    });
+    await controller.switchScene("beta");
+    expect(runtimes.map((r) => r.mountCount)).toEqual(
+      phase === "bridge" ? [1] : [1, 0],
+    );
+    expect(runtimes.every((r) => r.disposed)).toBe(true);
+    expect(bridges.map((b) => b.stdin.write("closed"))).toEqual([false, false]);
+  });
+}
+
+test("a throwing disposer cannot strand another scene or leave the host mounted", async () => {
+  const runtimes: FakeRuntime[] = [];
+  const mount = makeElement("div");
+  let childCount = 0;
+  mount.replaceChildren = (...children: unknown[]) => {
+    childCount = children.length;
+  };
+  const controller = await createWebHostApp({
+    mount: mount as unknown as HTMLElement,
+    createElement: (tag) => makeElement(tag) as unknown as HTMLElement,
+    manifest: [
+      { id: "alpha", isDefault: true },
+      { id: "beta", isDefault: false },
+    ],
+    sceneRuntimeFactory({ descriptor: { id } }) {
+      const runtime = new FakeRuntime(id);
+      if (id === "alpha")
+        runtime.dispose = () => {
+          throw new Error("broken disposer");
+        };
+      runtimes.push(runtime);
+      return runtime as never;
+    },
+  });
+  await controller.switchScene("beta");
+  expect(childCount).toBe(1);
+  await expect(controller.dispose()).rejects.toThrow("Scene disposal failed");
+  expect(runtimes[1]?.disposed).toBe(true);
+  expect(childCount).toBe(0);
+});
+
+test("mount rejection releases its bridge and cannot hide the current scene", async () => {
+  const sessions: FakeRuntime[] = [];
+  const bridges: BrowserWASIBridge[] = [];
+  const controller = await createWebHostApp({
+    mount: makeElement("div") as unknown as HTMLElement,
+    createElement: (tag) => makeElement(tag) as unknown as HTMLElement,
+    manifest: [
+      { id: "alpha", isDefault: true },
+      { id: "beta", isDefault: false },
+    ],
+    sceneRuntimeFactory(options) {
+      const runtime = new FakeRuntime(options.descriptor.id);
+      sessions.push(runtime);
+      bridges.push(options.bridge as BrowserWASIBridge);
+      if (sessions.length === 2)
+        runtime.mount = async () => {
+          throw new Error("mount rejected");
+        };
+      return runtime as never;
+    },
+  });
+  await expect(controller.switchScene("beta")).rejects.toThrow(
+    "mount rejected",
+  );
+  expect(controller.selectedSceneId).toBe("alpha");
+  expect(sessions[0]?.visible).toBe(true);
+  expect(sessions[1]?.disposed).toBe(true);
+  expect(bridges[1]?.stdin.write("closed")).toBe(false);
+  await controller.switchScene("beta");
+  expect(sessions).toHaveLength(3);
+  expect(sessions[2]?.visible).toBe(true);
+  await controller.dispose();
+});
+
+test("concurrent switches share a pending mount and keep the latest selection", async () => {
+  const gate = Promise.withResolvers<void>();
+  const sessions: FakeRuntime[] = [];
+  const controller = await createWebHostApp({
+    mount: makeElement("div") as unknown as HTMLElement,
+    createElement: (tag) => makeElement(tag) as unknown as HTMLElement,
+    manifest: [
+      { id: "alpha", isDefault: true },
+      { id: "beta", isDefault: false },
+    ],
+    sceneRuntimeFactory({ descriptor: { id } }) {
+      const runtime = new FakeRuntime(id);
+      sessions.push(runtime);
+      if (id === "beta") runtime.mount = () => gate.promise;
+      return runtime as never;
+    },
+  });
+  const first = controller.switchScene("beta");
+  const second = controller.switchScene("beta");
+  await controller.switchScene("alpha");
+  gate.resolve();
+  await Promise.all([first, second]);
+  expect(sessions).toHaveLength(2);
+  expect(controller.selectedSceneId).toBe("alpha");
+  expect(sessions[0]?.visible).toBe(true);
+  expect(sessions[1]?.visible).toBe(false);
+  await controller.dispose();
 });
 
 test("app accepts existing custom bridges without the optional image recovery seam", async () => {
@@ -277,7 +522,7 @@ test("app controller uses the embedded WebSocket bridge when configured", async 
   runtimeOptions?.onInput(new TextEncoder().encode("input-record"));
   // The bridge's capability declaration always flushes first on open.
   expect(new TextDecoder().decode(socket.sent[0])).toBe(
-    '\u001Ecaps:{"acceptsDeltaFrames":true,"styleAppend":true,"geometryRevisions":true,"sharedViewport":true}\n',
+    '\u001Ecaps:{"acceptsDeltaFrames":true,"styleAppend":true,"geometryRevisions":true,"sharedViewport":true,"relativeAccessibilityPaths":true}\n',
   );
   expect(new TextDecoder().decode(socket.sent[1])).toBe("input-record");
 

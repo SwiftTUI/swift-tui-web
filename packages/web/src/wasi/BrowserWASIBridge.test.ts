@@ -51,6 +51,9 @@ test("bridge seeds initial render style and emits runtime style updates", async 
   );
   expect(bridge.environment.SWIFTTUI_TRANSPORT).toBe("surface");
   expect(bridge.environment.SWIFTTUI_HOST_WIRE_DELTA).toBe("1");
+  expect(
+    bridge.environment.SWIFTTUI_HOST_WIRE_RELATIVE_ACCESSIBILITY_PATHS,
+  ).toBe("1");
 
   bridge.updateRenderStyle(style);
   const input = await bridge.stdin.read();
@@ -80,17 +83,21 @@ test("bridge defaults the render mode to async-no-cancel with caller override", 
   expect(overridden.environment.SWIFTTUI_RENDER_MODE).toBe("async");
 });
 
-test("bridge allows callers to disable surface delta support", () => {
+test("bridge allows callers to disable deltas and relative accessibility paths", () => {
   const bridge = new BrowserWASIBridge({
     sceneId: "main",
     columns: 80,
     rows: 24,
     environment: {
       SWIFTTUI_HOST_WIRE_DELTA: "0",
+      SWIFTTUI_HOST_WIRE_RELATIVE_ACCESSIBILITY_PATHS: "0",
     },
   });
 
   expect(bridge.environment.SWIFTTUI_HOST_WIRE_DELTA).toBe("0");
+  expect(
+    bridge.environment.SWIFTTUI_HOST_WIRE_RELATIVE_ACCESSIBILITY_PATHS,
+  ).toBe("0");
 });
 
 test("bridge resize updates environment, emits control input, and notifies listeners", async () => {

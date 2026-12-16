@@ -11,6 +11,7 @@ import {
   jspiConstructors,
   resolveWasmEngineCapabilities,
   resolveWasmExecutionMode,
+  type WasmSceneFailure,
 } from "../dist/wasi.js";
 
 const capabilities = {
@@ -23,7 +24,15 @@ const capabilities = {
 const frames: Record<string, HostWireFrame> = {};
 const frameCounts: Record<string, number> = {};
 const errors: string[] = [];
-const bridges: ObservedBridge[] = [];
+function recordError(message: string) {
+  errors.push(message.slice(0, 1024));
+  if (errors.length > 64) errors.shift();
+}
+const failures: WasmSceneFailure[] = [];
+const environments: Record<string, string>[] = [];
+const demo = document.getElementById("scenes");
+const sceneButtons =
+  document.querySelectorAll<HTMLButtonElement>("button[data-scene]");
 const runtimes: import("../dist/index.js").WebHostSceneRuntime[] = [];
 const inputSent = new Map<number, number>();
 const inputLatencies: number[] = [];
@@ -99,11 +108,11 @@ class ObservedBridge extends BrowserWASIBridge {
         sink.presentSurface(frame, recovered);
       },
       writeError(message) {
-        errors.push(message);
+        recordError(message);
         sink.writeError?.(message);
       },
       notifyRuntimeIssue(issue) {
-        errors.push(issue.description);
+        recordError(issue.description);
         sink.notifyRuntimeIssue?.(issue);
       },
     });
@@ -148,14 +157,15 @@ const api = {
       ready: controller !== undefined,
       selectedSceneId: controller?.selectedSceneId,
       scenes: controller?.scenes.map((scene) => scene.id) ?? [],
-      createdScenes: bridges.map((bridge) => bridge.environment.SWIFTTUI_SCENE),
+      createdScenes: environments.map((env) => env.SWIFTTUI_SCENE),
       frames,
       frameCounts,
       errors,
       disposed,
       jspiStarts,
       jspiSettled,
-      environments: bridges.map((b) => b.environment),
+      environments,
+      failures,
       inputLatencies,
       heartbeats,
       paints: runtimes.map((r) => r.paintStatistics),
@@ -175,6 +185,9 @@ const api = {
       mount: requiredElement("wasm-mount"),
       manifestUrl: new URL("/scene-manifest.json", location.href),
       initialSceneId: scene,
+      // Only this demo has workload categories. Other fixture pages use the
+      // built-in picker and the complete scene manifest.
+      sceneNavigation: !demo,
       environment,
       bridgeFactory(options) {
         const bridge = new ObservedBridge({
@@ -184,7 +197,8 @@ const api = {
           columns: 64,
           rows: 12,
         });
-        bridges.push(bridge);
+        environments.push(bridge.environment);
+        if (environments.length > 64) environments.shift();
         return bridge;
       },
       sceneRuntimeFactory: (options) =>
@@ -192,6 +206,14 @@ const api = {
           new URL(assets.wasm ?? "/app.wasm", location.href),
           {
             executionMode: mode,
+            onFailure(failure) {
+              failures.push(failure);
+              if (failures.length > 4) failures.shift();
+              const index = runtimes.findIndex(
+                (runtime) => runtime.descriptor.id === failure.sceneId,
+              );
+              if (index >= 0) runtimes.splice(index, 1);
+            },
             onRuntimeCreated: (runtime) => {
               runtimes.push(
                 runtime as import("../dist/index.js").WebHostSceneRuntime,
@@ -241,6 +263,7 @@ const api = {
           },
         }),
     });
+    updateNavigation();
   },
   // Text from the last frame actually painted, including a deferred paint.
   paintedText(scene: string) {
@@ -259,6 +282,7 @@ const api = {
   },
   async switchScene(scene: string) {
     await controller?.switchScene(scene);
+    updateNavigation();
   },
   resizeMount(width: number, height: number) {
     const mount = requiredElement("wasm-mount");
@@ -284,7 +308,9 @@ const api = {
   },
   async dispose() {
     await controller?.dispose();
+    runtimes.length = 0;
     disposed = true;
+    updateNavigation();
   },
 };
 
@@ -295,31 +321,63 @@ declare global {
 }
 window.__compiledWasm = api;
 
-for (const id of ["alpha", "beta"]) {
-  requiredElement(id).onclick = () => {
-    void controller
-      ?.switchScene(id)
-      .catch((error: unknown) => errors.push(String(error)));
-  };
-}
-requiredElement("dispose").onclick = () => {
-  void controller?.dispose().then(() => {
-    disposed = true;
-  });
-};
-
 function requiredElement(id: string): HTMLElement {
   const element = document.getElementById(id);
   if (!element) throw new Error(`Missing WASM fixture element: ${id}`);
   return element;
 }
 
-requiredElement("start-accessibility").onclick = () => {
-  api.resizeMount(960, 700);
-  void api
-    .start(
-      "worker",
-      new URLSearchParams(location.search).get("scene") ?? "accessibility",
-    )
-    .catch((error: unknown) => errors.push(String(error)));
-};
+let opening = false;
+function updateNavigation() {
+  if (!demo) return;
+  for (const button of sceneButtons) {
+    button.disabled = opening || disposed;
+    const selected =
+      !disposed && controller?.selectedSceneId === button.dataset.scene;
+    button.setAttribute("aria-pressed", String(selected));
+    const group = button.closest("details");
+    if (group && selected) group.open = true;
+  }
+  (requiredElement("dispose") as HTMLButtonElement).disabled =
+    !controller || disposed;
+  requiredElement("reload").hidden = !disposed;
+}
+
+async function openScene(id: string) {
+  if (opening || disposed) return;
+  opening = true;
+  updateNavigation();
+  const feedback = document.getElementById("start-error");
+  if (feedback) feedback.hidden = true;
+  try {
+    if (!["alpha", "beta", "deep"].includes(id)) api.resizeMount(960, 700);
+    if (controller) await api.switchScene(id);
+    else await api.start("worker", id);
+  } catch (error) {
+    recordError(String(error));
+    if (feedback) feedback.hidden = false;
+  } finally {
+    opening = false;
+    updateNavigation();
+  }
+}
+
+requiredElement("dispose").onclick = () => void api.dispose();
+const scene = new URLSearchParams(location.search).get("scene");
+if (demo) {
+  for (const button of sceneButtons) {
+    button.onclick = () => void openScene(button.dataset.scene!);
+  }
+  if (
+    scene &&
+    [...sceneButtons].some((button) => button.dataset.scene === scene)
+  ) {
+    void openScene(scene);
+  }
+} else {
+  for (const id of ["alpha", "beta"]) {
+    requiredElement(id).onclick = () => void openScene(id);
+  }
+  requiredElement("start-accessibility").onclick = () =>
+    void openScene(scene ?? "accessibility");
+}

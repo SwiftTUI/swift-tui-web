@@ -285,10 +285,8 @@ is the explicit exclusive delivery path. A chunk queued before the consumer
 attached and then refused by it stays queued, and later writes cannot overtake
 it.
 
-Pending WASM fetches are aborted,
-workers are terminated, and late loading completions cannot mount or repaint a
-disposed host. Worker failures retain a visible diagnostic while releasing their
-execution resources.
+Disposal aborts pending WASM fetches and terminates workers. Late loading
+completions cannot mount or repaint a disposed host.
 
 `WebHostAppOptions.paintScheduling` (forwarded to every scene runtime as
 `WebHostSceneRuntimeOptions.paintScheduling`) accepts an animation-frame pair
@@ -320,6 +318,15 @@ The host wire is the default `SwiftTUIWASI` browser transport. WebHost still
 sets `SWIFTTUI_TRANSPORT=surface` explicitly so generated app environments are
 self-describing.
 
+The WebSocket bridge declares `relativeAccessibilityPaths` and the WASI
+bridge sets `SWIFTTUI_HOST_WIRE_RELATIVE_ACCESSIBILITY_PATHS=1` by default.
+This lets the producer encode a child ID as an earlier parent index and a
+suffix in the same frame. The decoder restores the exact string `id` and
+`parentId` before presenting the frame. It accepts literal IDs from older
+producers and rejects invalid references or expansions over 4 MiB of UTF-8
+path data. To exercise literal paths in WASI, set the environment value to
+`"0"` when creating the bridge.
+
 Wire input is bounded to 4 MiB per UTF-8 record, a 1,024-cell axis and 65,536-cell
 grid area, with bounded rows, styles, images, and recovery state. Over-budget
 input retains the last valid frame and requests a deduplicated keyframe repair.
@@ -344,7 +351,9 @@ deferred.
 
 ## Notes
 
-- Scene switching is controller-managed and retains existing scene runtimes.
+- Scene switching retains healthy runtimes. Hosts with their own scene picker
+  can set `sceneNavigation: false` and call `controller.switchScene(id)`. This
+  keeps the full catalog in `controller.scenes`.
 - Runtime issues go to the browser console: errors use `console.error`,
   warnings use `console.warn`. The page shows them too when the application is
   a debug build. Text that a WASI application writes to standard error goes to
@@ -415,6 +424,44 @@ Conflicting markers and shared `@` stack frames without `sourceURL`/`fileName`
 classify as unknown. Modern sourceURL-free WebKit therefore may report unknown.
 This diagnostic label never substitutes for the independent JSPI capability
 check. Main-thread non-lean qualification is separate from engine classification.
+
+### WASI scene failure and retry
+
+When loading or executing a WASI app fails, `createWebHostApp` disposes that
+scene's runtime and bridge. The scene displays a short error and a **Retry
+scene** button. Other scenes remain usable and keep their state. Returning to
+the failed scene shows the same error. Switching scenes, resizing and resuming
+the page never restart a failed app.
+
+If the page showed application diagnostics before the failure, expand
+**Application output** to read the last 16,384 UTF-16 code units. This
+preserves messages such as a Swift fatal error before a generic WASM trap.
+The disclosure strips web URLs and respects the debug-build filter. The
+`onFailure` record excludes application output.
+
+**Retry scene** or `await controller.retryScene()` creates a new bridge and
+runtime for the selected failed scene. The new instance starts from its
+initial state and may repeat startup effects. The host discards the previous
+input queue. A retry has no effect on a healthy scene or while a retry is
+underway. The button remains available with custom navigation and in
+single-scene apps.
+
+To diagnose a failure, pass `onFailure` to `createWasmSceneRuntimeFactory`.
+The callback receives one `WasmSceneFailure` per failed runtime. It includes
+the scene ID, execution mode, engine capabilities and effective lean and
+retained-reuse settings. The phase identifies the worker module, setup, fetch,
+compilation, profile validation, instantiation or the running WASI command.
+The error name, message and optional stack are limited to 96, 512 and 16,384
+UTF-16 code units respectively. The page shows only a one-line summary.
+
+The `wasm` field identifies the file by a simple basename and, once fetched,
+its byte length. With a failure observer installed, the host also computes
+SHA-256 alongside compilation when Web Crypto is available. The record omits
+the input stream and environment and strips web URLs from exceptions.
+Engine-specific stack text can include function names and offsets. Treat it
+as developer data.
+
+### Keyboard focus
 
 Native semantic controls participate in browser Tab/Shift-Tab order. Focus moves
 immediately in the browser and the existing typed focus request informs Swift;

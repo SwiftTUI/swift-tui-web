@@ -6,6 +6,7 @@ import {
   type WebHostOutputSink,
 } from "./HostWireTransport.ts";
 import { ManualAnimationFrameScheduler } from "./ManualAnimationFrameScheduler.ts";
+import { createWebHostApp } from "./WebHostApp.ts";
 import {
   WebHostSceneRuntime,
   type WebHostSurfacePaintedEvent,
@@ -17,14 +18,17 @@ import {
   encodeRenderStyleControlMessage,
   encodeResizeControlMessage,
 } from "./wasi/BrowserWASIBridge.ts";
+import { MainThreadWasmExecutor } from "./wasi/MainThreadWasmExecutor.ts";
 import {
   SharedInputQueueReader,
   sharedInputQueueDefaultCapacity,
 } from "./wasi/SharedInputQueue.ts";
 import {
   createWasmSceneRuntimeFactory,
+  type WasmSceneFailure,
   type WasmSceneInputWrittenEvent,
 } from "./wasi/WasmSceneRuntime.ts";
+import type { StartWasmSceneWorkerMessage } from "./wasi/WasmSceneWorker.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -866,6 +870,129 @@ test("runtime clears dirty rows when an image disappears", async () => {
   }
 });
 
+test("a throwing runtime creation observer releases the unmounted scene", () => {
+  const dom = installFakeDOM();
+  const mount = new FakeElement("div");
+  const bridge = new BrowserWASIBridge({
+    sceneId: "main",
+    columns: 4,
+    rows: 2,
+  });
+  let removed = 0;
+  try {
+    const factory = createWasmSceneRuntimeFactory(
+      new URL("https://example.test/app.wasm"),
+      {
+        onRuntimeCreated() {
+          const section = mount.children[0];
+          if (section)
+            section.remove = () => {
+              removed++;
+            };
+          throw new Error("observer rejected runtime");
+        },
+      },
+    );
+    expect(() =>
+      factory({
+        mount: mount as unknown as HTMLElement,
+        descriptor: { id: "main", title: "Main", isDefault: true },
+        style: {},
+        bridge,
+        onInput: () => {},
+      }),
+    ).toThrow("observer rejected runtime");
+    expect(removed).toBe(1);
+  } finally {
+    bridge.dispose();
+    dom.restore();
+  }
+});
+
+test("main-thread startup sends queued controls to the selected executor", async () => {
+  const dom = installFakeDOM({ coarsePointer: new FakeMediaQueryList(true) });
+  const start = spyOn(
+    MainThreadWasmExecutor.prototype,
+    "start",
+  ).mockImplementation(() => {});
+  const input = spyOn(MainThreadWasmExecutor.prototype, "sendInput");
+  const bridge = new BrowserWASIBridge({
+    sceneId: "main",
+    columns: 4,
+    rows: 2,
+  });
+  const controls: Uint8Array[] = [];
+  bridge.stdin.subscribe((chunk) => {
+    controls.push(chunk);
+  });
+  try {
+    const runtime = createWasmSceneRuntimeFactory(
+      new URL("https://example.test/app.wasm"),
+      {
+        executionMode: "main-thread",
+      },
+    )({
+      mount: new FakeElement("div") as unknown as HTMLElement,
+      descriptor: { id: "main", title: "Main", isDefault: true },
+      style: {},
+      bridge,
+      onInput: () => {},
+    });
+    await runtime.mount();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(controls.length).toBeGreaterThanOrEqual(2);
+    expect(input.mock.calls.map(([chunk]) => chunk)).toEqual(controls);
+    runtime.dispose();
+  } finally {
+    start.mockRestore();
+    input.mockRestore();
+    bridge.dispose();
+    dom.restore();
+  }
+});
+
+test("presentation overload signals the scene owner once so it can stop the worker", async () => {
+  const dom = installFakeDOM();
+  const bridge = new BrowserWASIBridge({
+    sceneId: "main",
+    columns: 4,
+    rows: 2,
+  });
+  const failures: string[] = [];
+  try {
+    const runtime = new WebHostSceneRuntime({
+      mount: new FakeElement("div") as unknown as HTMLElement,
+      descriptor: { id: "main", title: "Main", isDefault: true },
+      style: {},
+      bridge,
+      onInput: () => {},
+      onSceneFailure: (message) => {
+        failures.push(message);
+      },
+      paintScheduling: new ManualAnimationFrameScheduler(),
+    });
+    await runtime.mount();
+    const record = surfaceRecord({
+      version: 4,
+      width: 1,
+      height: 1,
+      styles: [null],
+      rows: [[]],
+      accessibilityAnnouncements: Array.from({ length: 513 }, () => ({
+        message: "update",
+        politeness: "polite",
+      })),
+    });
+    for (let i = 0; i < 3; ++i) bridge.stdout.write(record);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain("pending announcement queue");
+    runtime.dispose();
+  } finally {
+    bridge.dispose();
+    dom.restore();
+  }
+});
+
 test("WASI runtime forwards bridge control input into the worker queue", async () => {
   const dom = installFakeDOM();
   const previousWorker = globalThis.Worker;
@@ -931,6 +1058,148 @@ test("WASI runtime forwards bridge control input into the worker queue", async (
 
     runtime.dispose();
   } finally {
+    globalThis.Worker = previousWorker;
+    dom.restore();
+  }
+});
+
+test("a trapped worker stops once, isolates diagnostics and offers a fresh retry without navigation", async () => {
+  const dom = installFakeDOM();
+  const previousWorker = globalThis.Worker;
+  const stderr = spyOn(console, "error").mockImplementation(() => {});
+  const warning = spyOn(console, "warn").mockImplementation(() => {});
+  const failures: WasmSceneFailure[] = [];
+  const workers: FakeWorker[] = [];
+  let throwOnError = false;
+  class FakeWorker extends EventTarget {
+    terminationCount = 0;
+    start?: StartWasmSceneWorkerMessage;
+    postMessage(message: StartWasmSceneWorkerMessage): void {
+      this.start = message;
+      workers.push(this);
+    }
+    terminate(): void {
+      this.terminationCount++;
+    }
+    send(data: unknown): void {
+      this.dispatchEvent(new MessageEvent("message", { data }));
+    }
+  }
+  globalThis.Worker = FakeWorker as unknown as typeof Worker;
+  try {
+    const mount = Object.assign(new FakeElement("div"), {
+      ownerDocument: document,
+    });
+    const controller = await createWebHostApp({
+      mount: mount as unknown as HTMLElement,
+      manifest: [{ id: "deep", isDefault: true }],
+      sceneNavigation: false,
+      accessibilitySettings: false,
+      visibilityDocument: {
+        hidden: false,
+        addEventListener() {},
+        removeEventListener() {},
+      },
+      environment: {
+        SWIFTTUI_STACK_LEAN_PROFILE: "1",
+        SWIFTTUI_LEAN_RETAINED_REUSE: "1",
+        PRIVATE: "do not report",
+      },
+      bridgeFactory({ sceneId, environment }) {
+        const bridge = new BrowserWASIBridge({
+          sceneId,
+          environment,
+          columns: 4,
+          rows: 2,
+        });
+        bridge.stderr.subscribe(() => {
+          if (throwOnError) throw new Error("subscriber threw");
+        });
+        return bridge;
+      },
+      sceneRuntimeFactory: createWasmSceneRuntimeFactory(
+        new URL("https://example.test/data/counter.wasm?token=hidden"),
+        {
+          executionMode: "worker",
+          onFailure: (failure) => {
+            failures.push(failure);
+            throw new Error("observer failed");
+          },
+        },
+      ),
+    });
+    const first = workers[0];
+    if (!first?.start) throw new Error("Worker did not start");
+    expect(first.start.identifyModule).toBe(true);
+    const input = new SharedInputQueueReader(first.start.inputQueue);
+    expect(input.isClosed()).toBe(false);
+    first.send({
+      type: "stderr",
+      chunk: encoder.encode(
+        `expired${"x".repeat(17_000)}\n` +
+          "2026-12-16T11:00:00Z SwiftTUI runtime warning [test] debug-only\n" +
+          "Fatal error: stopped at https://user:secret@example.test/app.wasm?token=hidden\n",
+      ),
+    });
+    throwOnError = true;
+    first.send({
+      type: "error",
+      name: "RangeError",
+      message: "Maximum call stack size exceeded",
+      phase: "run",
+      stack:
+        "wasm-function[715]\nprivate@https://example.test/worker.js?token=hidden",
+      byteLength: 4086,
+      sha256: "a".repeat(64),
+      environment: first.start.environment,
+    });
+    first.send({ type: "error", message: "late error" });
+    first.send({ type: "stderr", chunk: encoder.encode("late stderr") });
+    expect(first.terminationCount).toBe(1);
+    expect(input.isClosed()).toBe(true);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({
+      sceneId: "deep",
+      executionMode: "worker",
+      phase: "run",
+      name: "RangeError",
+      stackProfile: { lean: true, leanRetainedReuse: true },
+      wasm: { file: "counter.wasm", byteLength: 4086, sha256: "a".repeat(64) },
+    });
+    expect(failures[0]?.stack).toContain("wasm-function[715]");
+    expect(JSON.stringify(failures)).not.toMatch(
+      /hidden|do not report|environment|Fatal error|debug-only/,
+    );
+    expect(stderr).toHaveBeenCalledTimes(2);
+    expect(warning).toHaveBeenCalledTimes(2);
+    const panel = mount.children[0]?.children.at(-1);
+    expect(panel?.children[0]?.textContent).toContain(
+      "Maximum call stack size exceeded",
+    );
+    expect(panel?.children[0]?.textContent).not.toContain("wasm-function");
+    const output = panel?.children[2]?.children[1]?.textContent;
+    expect(output).toContain("Fatal error: stopped at <url>");
+    expect(output).not.toMatch(
+      /expired|debug-only|secret|hidden|Maximum call stack/,
+    );
+    expect(output?.length).toBeLessThanOrEqual(16_384);
+    const retry = panel?.children[1];
+    if (!retry) throw new Error("Missing retry button");
+    expect(retry.textContent).toBe("Retry scene");
+    retry.dispatch("click", {});
+    await flushPromises();
+    expect(workers).toHaveLength(2);
+    const second = workers[1];
+    if (!second?.start) throw new Error("Retry did not start a new worker");
+    expect(second.start.inputQueue).not.toBe(first.start.inputQueue);
+    second.send({ type: "exit", code: 17 });
+    expect(failures.at(-1)?.name).toBe("WASIProcExit");
+    expect(mount.children[0]?.children.at(-1)?.children).toHaveLength(2);
+    await controller.dispose();
+    expect(second.terminationCount).toBe(1);
+  } finally {
+    stderr.mockRestore();
+    warning.mockRestore();
     globalThis.Worker = previousWorker;
     dom.restore();
   }
@@ -3486,6 +3755,68 @@ test("children of duplicate parents nest under their own parent, and an ambiguou
     const title = childWithData(tree, "accessibilityId", "title");
     const summary = childWithData(tree, "accessibilityId", "summary");
     expect(summary.getAttribute("aria-labelledby")).toBe(title.id);
+  } finally {
+    dom.restore();
+  }
+});
+
+test("retained controls keep their DOM IDs as duplicate paths change relationships", async () => {
+  const dom = installFakeDOM();
+  try {
+    const { runtime, bridge } = await mountAccessibilityScene([]);
+    const group = { rect: [0, 0, 4, 1], role: "group" };
+    const present = (...targets: string[]) =>
+      bridge.stdout.write(
+        encoder.encode(
+          surfaceRecord({
+            version: 4,
+            width: 4,
+            height: 2,
+            styles: [null],
+            rows: [[], []],
+            accessibilityTree: [
+              { ...group, id: "row" },
+              ...targets.map((actionTarget) => ({
+                ...group,
+                id: [0, "/button"],
+                role: "button",
+                actionTarget,
+                actions: ["activate"],
+              })),
+              {
+                ...group,
+                id: "summary",
+                properties: { labelledBy: ["row/button"] },
+              },
+            ],
+          }),
+        ),
+      );
+    present("retained");
+    const tree = childWithClass(
+      runtime.terminalMount as unknown as FakeElement,
+      "webhost-scene__accessibility-tree",
+    );
+    const row = childWithData(tree, "accessibilityId", "row");
+    const summary = childWithData(tree, "accessibilityId", "summary");
+    const retained = childWithData(row, "accessibilityId", "row/button");
+    const id = retained.id;
+    expect(id).not.toBe("");
+    expect(summary.getAttribute("aria-labelledby")).toBe(id);
+    let writes = 0;
+    Object.defineProperty(retained, "id", {
+      get: () => id,
+      set: () => writes++,
+    });
+    present("duplicate", "retained");
+    expect(row.children[0]?.id).not.toBe(id);
+    expect(row.children[1]).toBe(retained);
+    expect(summary.getAttribute("aria-labelledby")).toBeNull();
+    present("retained");
+    expect(row.children[0]).toBe(retained);
+    expect(summary.getAttribute("aria-labelledby")).toBe(id);
+    expect(writes).toBe(0);
+    runtime.dispose();
   } finally {
     dom.restore();
   }

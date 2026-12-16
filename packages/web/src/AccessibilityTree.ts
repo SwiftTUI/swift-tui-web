@@ -710,6 +710,9 @@ export class AccessibilityTreeMounter {
     tag: string,
   ): HTMLElement {
     const element = document.createElement(tag);
+    // Reuse looks up this exact presentation key. Encoding a deep path as
+    // DOM-safe code points is only necessary when the element is created.
+    element.id = `swifttui-a11y-${this.domIdentity}-${stableDOMId(node.id)}`;
     if (!node.actionTarget || !this.sendAction) return element;
     const control: ActionableControl = { id: node.id, element, tag };
     const presentsSelection = !!node.selection;
@@ -1216,7 +1219,6 @@ export class AccessibilityTreeMounter {
     metrics: AccessibilityTreeMetrics,
     parent?: HostWireAccessibilityNode,
   ): void {
-    element.id = `swifttui-a11y-${this.domIdentity}-${stableDOMId(node.id)}`;
     element.dataset.accessibilityId = node.wireId;
     this.keysByElement.set(element, node.id);
     // Native traversal moves focus before the next key arrives. Waiting for a

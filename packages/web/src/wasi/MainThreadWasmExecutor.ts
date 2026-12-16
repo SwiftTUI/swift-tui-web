@@ -8,7 +8,7 @@ import {
 import { MainThreadInputQueue } from "./MainThreadInputQueue.ts";
 import { SuspendingWasiPollScheduler } from "./WasiPollScheduler.ts";
 import { jspiConstructors } from "./WasmEngineCapabilities.ts";
-import { validateWasmExecutionProfile } from "./WasmExecutionProfile.ts";
+import { WasmExecution, type WasmExecutionFailure } from "./WasmExecution.ts";
 import {
   installPausableClockTimeGet,
   MainThreadWasmPauseGate,
@@ -18,10 +18,11 @@ import {
 export interface MainThreadWasmExecutorOptions {
   wasmURL: string | URL;
   environment: Record<string, string>;
+  identifyModule?: boolean;
   onStdout(chunk: Uint8Array): void;
   onStderr(chunk: Uint8Array): void;
-  onExit?(code: number): void;
-  onError?(message: string): void;
+  onExit?(code: number, failure?: WasmExecutionFailure): void;
+  onError?(message: string, failure: WasmExecutionFailure): void;
 }
 
 /**
@@ -78,6 +79,7 @@ export class MainThreadWasmExecutor {
   }
 
   private async run(): Promise<void> {
+    const execution = new WasmExecution(this.options.identifyModule);
     try {
       const jspi = jspiConstructors();
       if (!jspi) {
@@ -126,17 +128,11 @@ export class MainThreadWasmExecutor {
         this.pauseClock,
       );
 
-      const response = await fetch(this.options.wasmURL, {
-        signal: this.loading.signal,
-      });
-      if (!response.ok) {
-        throw new Error(
-          `failed to load ${String(this.options.wasmURL)}: ${response.status} ${response.statusText}`,
-        );
-      }
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      const module = await WebAssembly.compile(bytes);
-      validateWasmExecutionProfile(module, bytes, shim.wasiImport);
+      const module = await execution.compile(
+        this.options.wasmURL,
+        shim.wasiImport,
+        this.loading.signal,
+      );
       if (this.disposed) return;
       const instance = await WebAssembly.instantiate(module, {
         wasi_snapshot_preview1: {
@@ -156,24 +152,28 @@ export class MainThreadWasmExecutor {
       (shim as unknown as { inst: WebAssembly.Instance }).inst =
         instance as WebAssembly.Instance;
 
+      execution.phase = "run";
       const start = jspi.promising(
         (instance as WebAssembly.Instance).exports._start,
       );
       try {
         await start();
-        this.options.onExit?.(0);
+        if (!this.disposed) this.options.onExit?.(0);
       } catch (error) {
         if (error instanceof WASIProcExit) {
-          this.options.onExit?.(error.code);
+          const failure =
+            error.code === 0
+              ? undefined
+              : await execution.exitFailure(error.code);
+          if (!this.disposed) this.options.onExit?.(error.code, failure);
           return;
         }
         throw error;
       }
     } catch (error) {
       if (this.disposed) return;
-      this.options.onError?.(
-        error instanceof Error ? error.message : String(error),
-      );
+      const failure = await execution.failure(error);
+      if (!this.disposed) this.options.onError?.(failure.message, failure);
     }
   }
 }

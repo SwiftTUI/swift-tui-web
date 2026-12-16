@@ -5,6 +5,7 @@ import {
   type CanvasGeometrySnapshot,
 } from "./CanvasGeometry.ts";
 import { CanvasSurfacePainter } from "./CanvasSurfacePainter.ts";
+import { diagnosticText, maximumDiagnosticText } from "./DiagnosticText.ts";
 import { encodeGeometryControlMessage } from "./HostGeometryProtocol.ts";
 import { HostGeometrySession } from "./HostGeometrySession.ts";
 import type {
@@ -50,7 +51,6 @@ import {
   webTUITerminalBackgroundColor,
 } from "./WebHostTerminalStyle.ts";
 
-const maximumDiagnosticText = 16384;
 /** A line of the run log of a WASI application, which is its standard error. */
 const runLogLine = /^\d{4}-\d\d-\d\dT[\d:.]+Z SwiftTUI runtime /;
 
@@ -106,6 +106,10 @@ export interface WebHostSceneRuntimeOptions {
   style: WebHostTerminalStyle;
   bridge?: WebHostSceneBridge;
   onInput(chunk: Uint8Array): void;
+  /** Signal a terminal scene failure to the controller. The controller
+   * preserves any previously displayed output separately from the summary,
+   * disposes this runtime and its bridge and offers an explicit retry. */
+  onSceneFailure?(summary: string, previousOutput?: string): void;
   onFrameDiagnostic?: (diagnostic: HostWireFrameDiagnosticRecord) => void;
   /**
    * Called after every completed presenter paint with the frame that was
@@ -360,6 +364,10 @@ export class WebHostSceneRuntime {
       (request) => this.paint(request),
       (frame) => !this.geometry || this.geometrySession.canPresent(frame),
       (message) => {
+        if (options.onSceneFailure) {
+          options.onSceneFailure(message, this.displayedOutput);
+          return;
+        }
         this.writeOutput(`${message}\n`);
         void this.bridge?.dispose();
       },
@@ -528,6 +536,11 @@ export class WebHostSceneRuntime {
     this.columns = Math.max(1, Math.round(columns));
     this.rows = Math.max(1, Math.round(rows));
     this.paintScheduler.repaintNow();
+  }
+
+  /** Only output admitted to the page, never pending debug-only messages. */
+  protected get displayedOutput(): string {
+    return diagnosticText(this.diagnosticText?.textContent);
   }
 
   writeOutput(text: string): void {

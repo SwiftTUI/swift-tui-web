@@ -5,6 +5,7 @@ import {
   LINK_RUN_ARITY,
   POINT_ARITY,
   RECT_ARITY,
+  RELATIVE_ACCESSIBILITY_PATH_ARITY,
   RESULT_TOKENS,
   SIZE_ARITY,
   TEXT_RANGE_ARITY,
@@ -23,6 +24,7 @@ import {
   fitsUTF8,
   HOST_WIRE_MAX_METADATA_ENTRIES,
   HOST_WIRE_MAX_RECORD_BYTES,
+  utf8ByteLength,
 } from "./HostWireBudget.ts";
 import {
   encodeWebHostTerminalRenderStyleBase64,
@@ -867,6 +869,9 @@ export class WebHostOutputDecoder {
           },
         };
       }
+      const paths = expandRelativeAccessibilityPaths(frame?.accessibilityTree);
+      if (paths === "budgetExceeded") return this.refuseBudget();
+      if (paths === "invalid") return this.refuseInvalidRecord(line);
       // Optional replies cannot invalidate otherwise usable committed state.
       if (
         frame &&
@@ -1182,8 +1187,10 @@ export function encodeCapabilitiesControlMessage(): Uint8Array {
   // Declaring it is truthful by construction: this decoder and this record are
   // the same release. Measured at Stage SV, the full retransmit it replaces was
   // 69.7% of late-record bytes in a style-churning epoch.
+  // `relativeAccessibilityPaths` lets both frame forms refer to an earlier
+  // parent in their own tree. The decoder expands them before validation.
   return textEncoder.encode(
-    `${recordPrefix}caps:{"acceptsDeltaFrames":true,"styleAppend":true,"geometryRevisions":true,"sharedViewport":true}\n`,
+    `${recordPrefix}caps:{"acceptsDeltaFrames":true,"styleAppend":true,"geometryRevisions":true,"sharedViewport":true,"relativeAccessibilityPaths":true}\n`,
   );
 }
 
@@ -1494,6 +1501,63 @@ function isHostWireCell(value: unknown): value is HostWireCell {
     Number.isSafeInteger(value[3]) &&
     value[3] >= 0
   );
+}
+
+/**
+ * Only the parsed record sees [parentIndex, "/suffix"]. Validate and charge
+ * the entire tree before concatenating anything. Parent indices point back
+ * within this record, so the two passes need neither recursion nor a baseline.
+ */
+function expandRelativeAccessibilityPaths(
+  tree: unknown,
+): "admitted" | "invalid" | "budgetExceeded" {
+  if (!Array.isArray(tree) || !tree.some((node) => Array.isArray(node?.id)))
+    return "admitted";
+  if (tree.length > HOST_WIRE_MAX_METADATA_ENTRIES) return "budgetExceeded";
+
+  const idBytes: number[] = [];
+  let remaining = HOST_WIRE_MAX_RECORD_BYTES;
+  for (const node of tree) {
+    const id = node?.id;
+    let length: number;
+    if (typeof id === "string") {
+      if (node.parentId !== undefined) {
+        if (typeof node.parentId !== "string") return "invalid";
+        remaining -= utf8ByteLength(node.parentId, remaining);
+      }
+      length = utf8ByteLength(id, remaining);
+    } else {
+      if (
+        !Array.isArray(id) ||
+        id.length !== RELATIVE_ACCESSIBILITY_PATH_ARITY ||
+        node.parentId !== undefined
+      )
+        return "invalid";
+      const [parentIndex, suffix] = id;
+      if (
+        !Number.isSafeInteger(parentIndex) ||
+        parentIndex < 0 ||
+        parentIndex >= idBytes.length ||
+        typeof suffix !== "string" ||
+        !suffix.startsWith("/")
+      )
+        return "invalid";
+      // The parent occurs twice, once as parentId and once in the expanded id.
+      const parentBytes = idBytes[parentIndex]!;
+      remaining -= parentBytes;
+      length = parentBytes + utf8ByteLength(suffix, remaining);
+    }
+    remaining -= length;
+    if (remaining < 0) return "budgetExceeded";
+    idBytes.push(length);
+  }
+  for (const node of tree) {
+    if (!Array.isArray(node.id)) continue;
+    const [parentIndex, suffix] = node.id;
+    node.parentId = tree[parentIndex].id;
+    node.id = node.parentId + suffix;
+  }
+  return "admitted";
 }
 
 function isHostWireAccessibilityNodes(

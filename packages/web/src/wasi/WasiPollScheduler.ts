@@ -361,7 +361,7 @@ function writeEvents(
   view: DataView,
   outPtr: number,
   subscriptions: readonly SupportedSubscription[],
-  stdin: WasiPollReadableSource,
+  stdin: WasiPollReadableState,
 ): void {
   subscriptions.forEach((subscription, index) => {
     const eventtype =

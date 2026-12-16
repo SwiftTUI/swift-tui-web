@@ -18,10 +18,10 @@ export const HOST_WIRE_MAX_CELL_TEXT_BYTES = CELL_TEXT_BYTES;
 export const HOST_WIRE_MAX_STYLE_BYTES = STYLE_BYTES;
 export const HOST_WIRE_MAX_JSON_DEPTH = JSON_DEPTH;
 
-/** Counts UTF-8 without allocating an encoded copy; stops as soon as over budget. */
-export function fitsUTF8(text: string, limit: number): boolean {
+/** Count UTF-8 without allocating a copy. Return Infinity as soon as the limit is exceeded. */
+export function utf8ByteLength(text: string, limit: number): number {
   let bytes = text.length;
-  if (bytes > limit) return false;
+  if (bytes > limit) return Infinity;
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index);
     if (code <= 0x7f) continue;
@@ -35,9 +35,13 @@ export function fitsUTF8(text: string, limit: number): boolean {
       }
       bytes += 2;
     }
-    if (bytes > limit) return false;
+    if (bytes > limit) return Infinity;
   }
-  return true;
+  return bytes;
+}
+
+export function fitsUTF8(text: string, limit: number): boolean {
+  return utf8ByteLength(text, limit) <= limit;
 }
 
 export function fitsWireGrid(width: number, height: number): boolean {
