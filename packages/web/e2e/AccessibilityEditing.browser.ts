@@ -363,7 +363,7 @@ test.describe("Canvas editing", () => {
     page,
   }) => {
     const result = await page.evaluate(() => {
-      // The packaged native host disables surface selection globally.
+      // The bundled WebHost page disables surface selection globally.
       document.body.style.userSelect = "none";
       document.body.style.setProperty("-webkit-user-select", "none");
       const api = window.accessibilityActions;

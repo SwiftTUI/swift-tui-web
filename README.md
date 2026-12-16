@@ -121,7 +121,7 @@ cross-repo fixture-corpus contract live in
 
 - **Read the DocC:** project site and live API reference at <https://swifttui.sh/docs/documentation/>
 - **The framework:** [`SwiftTUI/swift-tui`](https://github.com/SwiftTUI/swift-tui) covers the authoring API, products, and the full platform matrix
-- **Other hosts** include the terminal (the default `SwiftTUI` import) and native SwiftUI on macOS and iOS via [`swift-tui-swiftui`](https://github.com/SwiftTUI/swift-tui-swiftui).
+- **Terminal apps** use the default [`SwiftTUI` import](https://github.com/SwiftTUI/swift-tui/tree/1.0.0-dev).
 - **Questions and issues:** <https://github.com/SwiftTUI/swift-tui-web/issues>
 
 ## License
