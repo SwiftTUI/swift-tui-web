@@ -35,6 +35,11 @@
       #stress p { margin: 0; font-size: 0.875rem; }
       #wasm-mount { width: 640px; height: 240px; max-width: 100%; color: white; }
       #start-error { color: #872320; font: 1rem/1.5 system-ui, sans-serif; }
+      /* Keep the full 320px app grid when page gutters would take a column. */
+      @media (width < calc(320px + 2rem)) {
+        body { margin-inline: 0; }
+        nav, #start-error { margin-inline: 1rem; }
+      }
       #wasm-mount:has(.placeholder) {
         display: grid;
         place-items: center;

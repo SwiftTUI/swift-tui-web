@@ -175,6 +175,25 @@ test("Deep worker paints and updates 96 wrappers through resize, switches and re
   await dispose(page, workers, 2);
 });
 
+test("the direct Deep link keeps a 320px app usable without horizontal scrolling", async ({
+  page,
+}) => {
+  const workers = observeWorkers(page);
+  await page.setViewportSize({ width: 320, height: 950 });
+  await page.goto("/compiled-wasm.html?scene=deep");
+  await expectCount(page, "Deep", 0);
+  await expect(
+    page.locator('#stress[open] [data-scene="deep"]'),
+  ).toHaveAttribute("aria-pressed", "true");
+  // At large text sizes losing even one column can hide a control label.
+  await expect(page.locator("#wasm-mount")).toHaveCSS("width", "320px");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+  await increment(page, "Deep", 1);
+  await dispose(page, workers, 1);
+});
+
 test("a trapped worker stays stopped until retry and leaves the other counter usable", async ({
   page,
 }) => {
