@@ -31,7 +31,7 @@ import type {
   HostWireAccessibilityNode,
   HostWireFrame,
 } from "./HostWireTransport.ts";
-import { browserKey, capturesKey } from "./InputEventEncoder.ts";
+import { browserKey, capturedShortcut } from "./InputEventEncoder.ts";
 
 interface PendingInput {
   input: BrowserInput;
@@ -49,8 +49,19 @@ interface PendingControl {
   send: () => void;
 }
 
+/** A buffered press owns its drag and release, even when the queue fills.
+ * Only the most recent drag sample is needed until its down is sent. */
+interface PendingPress {
+  focus?: never;
+  down: Uint8Array;
+  drag?: Uint8Array;
+  up?: Uint8Array;
+  current: (surface: HostWireFrame) => boolean;
+}
+
 interface PendingFocus {
   requestID: string;
+  compositionEpoch: symbol;
   target: string;
   role: string;
   before?: TextMirror;
@@ -69,23 +80,27 @@ const maximumWaitMilliseconds = 10_000;
  */
 export class BrowserEditingSession {
   private frame?: BrowserEditingFrame;
+  private epoch?: number;
   private hasPanelSurface = false;
   private sequence = 0n;
   private outstanding?: {
     sequence: string;
     expected?: TextMirror;
+    typing: boolean;
     gesture?: ClipboardGesture;
   };
-  private mirrorEpoch = 0;
+  private mirrorEpoch = Symbol();
   readonly clipboard: BrowserEditingClipboard;
   private queue: (PendingInput & { units: number })[] = [];
   private pendingUnits = 0;
   private authority?: TextMirror;
   private projected?: TextMirror;
   private waiting?: PendingFocus;
-  private controls: PendingControl[] = [];
+  private controls: (PendingControl | PendingPress)[] = [];
+  private heldPress?: PendingPress;
   private focusTimer?: ReturnType<typeof setTimeout>;
   private commandPending = false;
+  private followingTyping = false;
   private inputTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -117,8 +132,8 @@ export class BrowserEditingSession {
   }
   /** Acknowledging a predicted native edit preserves the following preedit.
    * External mutations, rejection and focus changes retire that local state. */
-  get compositionEpoch(): number {
-    return this.mirrorEpoch;
+  compositionEpoch(target: string | undefined): symbol {
+    return this.pendingFocus(target)?.compositionEpoch ?? this.mirrorEpoch;
   }
 
   private pendingFocus(target: string | undefined): PendingFocus | undefined {
@@ -193,6 +208,7 @@ export class BrowserEditingSession {
       action === "focus"
         ? {
             requestID,
+            compositionEpoch: Symbol(),
             target,
             role,
             before,
@@ -207,10 +223,95 @@ export class BrowserEditingSession {
     this.flushControls();
   }
 
+  /** A Canvas click can also move focus or invoke Save. Do not let its
+   * down and up overtake keystrokes that are still waiting for a reply. */
+  pointerDown(
+    down: Uint8Array,
+    surface: HostWireFrame | undefined,
+    x: number,
+    y: number,
+  ): void {
+    this.heldPress = undefined;
+    if (
+      !this.frame ||
+      !surface ||
+      (!this.outstanding &&
+        !this.waiting?.edits.length &&
+        !this.controls.some(
+          (control) => "down" in control || control.focus?.edits.length,
+        ))
+    ) {
+      this.send(down);
+      return;
+    }
+    const hit = (frame: HostWireFrame) =>
+      frame.accessibilityTree?.findLast((node) => {
+        const [left, top, width, height] = node.rect;
+        return (
+          node.actionTarget &&
+          !node.hidden &&
+          x >= left &&
+          x < left + width &&
+          y >= top &&
+          y < top + height
+        );
+      });
+    const { epoch, geometryRevision, viewportRevision, width, height } =
+      surface;
+    const { actionTarget, role } = hit(surface) ?? {};
+    const panel = this.panelActive;
+    const press: PendingPress = {
+      down,
+      current: (frame) => {
+        const node = hit(frame);
+        return (
+          epoch === frame.epoch &&
+          geometryRevision === frame.geometryRevision &&
+          viewportRevision === frame.viewportRevision &&
+          width === frame.width &&
+          height === frame.height &&
+          panel === this.panelActive &&
+          actionTarget === node?.actionTarget &&
+          role === node?.role &&
+          node?.isEnabled !== false
+        );
+      },
+    };
+    this.heldPress = press;
+    if (this.controls.length >= maximumPendingInputs) {
+      this.report(
+        "Editing input queue full. Wait for the application to catch up.",
+      );
+      return;
+    }
+    this.controls.push(press);
+  }
+
+  pointerMove(record: Uint8Array): void {
+    if (this.heldPress) this.heldPress.drag = record;
+    else this.send(record);
+  }
+
+  pointerEnd(record: Uint8Array, cancelled = false): void {
+    const press = this.heldPress;
+    this.heldPress = undefined;
+    if (!press) this.send(record);
+    else if (cancelled)
+      this.controls = this.controls.filter((item) => item !== press);
+    else press.up = record;
+  }
+
   private flushControls(): void {
     while (!this.waiting && !this.outstanding) {
       const next = this.controls.shift();
       if (!next) return;
+      if ("down" in next) {
+        if (this.heldPress === next) this.heldPress = undefined;
+        this.send(next.down);
+        if (next.drag) this.send(next.drag);
+        if (next.up) this.send(next.up);
+        continue;
+      }
       const { focus, send } = next;
       if (
         focus &&
@@ -246,6 +347,9 @@ export class BrowserEditingSession {
         focus.edits.some((edit) => edit.phase !== "selection"))
     )
       return;
+    // The IME may have started on this native control before the grant.
+    // Transfer its token only after validating the target and document.
+    this.mirrorEpoch = focus.compositionEpoch;
     for (const edit of focus.edits) this.queueEdit(edit);
   }
 
@@ -266,13 +370,14 @@ export class BrowserEditingSession {
   reset(): void {
     this.clearPending();
     this.frame = undefined;
+    this.epoch = undefined;
     this.hasPanelSurface = false;
     this.sequence = 0n;
     this.authority = undefined;
     this.projected = undefined;
     this.clearControls();
     this.clipboard.reset();
-    this.mirrorEpoch++;
+    this.mirrorEpoch = Symbol();
   }
 
   private clearPending(): void {
@@ -280,6 +385,7 @@ export class BrowserEditingSession {
     this.outstanding = undefined;
     this.pendingUnits = 0;
     this.commandPending = false;
+    this.followingTyping = false;
     this.projected = this.authority;
     clearTimeout(this.inputTimer);
   }
@@ -291,6 +397,10 @@ export class BrowserEditingSession {
       if (this.frame) this.reset();
       return;
     }
+    // Renegotiation can restart the encoder without closing the socket.
+    // Reused targets and counters cannot identify the previous session.
+    if (this.frame && this.epoch !== surface.epoch) this.reset();
+    this.epoch = surface.epoch;
     const node = frame.editor
       ? surface.accessibilityTree?.find(
           (item) =>
@@ -325,26 +435,28 @@ export class BrowserEditingSession {
     if (changed) {
       this.clearPending();
       if (!panelDismissed) this.clipboard.reset();
-      this.mirrorEpoch++;
+      this.mirrorEpoch = Symbol();
     } else if (this.outstanding && ack >= BigInt(this.outstanding.sequence)) {
-      const { sequence, expected } = this.outstanding;
+      const { sequence, expected, typing } = this.outstanding;
+      const diverged = expected && !sameMirror(expected, this.authority);
       clearTimeout(this.inputTimer);
       this.outstanding = undefined;
       if (
         frame.acknowledged !== sequence ||
         !frame.accepted ||
-        (expected && !sameMirror(expected, this.authority))
+        (diverged &&
+          !(typing && frame.typingTransformed && this.followTyping(node)))
       ) {
         this.clearPending();
-        this.mirrorEpoch++;
+        this.mirrorEpoch = Symbol();
       } else {
-        if (!expected && previous?.revision !== frame.revision)
-          this.mirrorEpoch++;
+        if (diverged || (!expected && previous?.revision !== frame.revision))
+          this.mirrorEpoch = Symbol();
         if (this.queue.length === 0) this.clearPending();
         else this.flush();
       }
     } else if (previous?.revision !== frame.revision) {
-      this.mirrorEpoch++;
+      this.mirrorEpoch = Symbol();
       this.clearPending();
     } else if (!this.outstanding) {
       this.projected = this.authority;
@@ -362,7 +474,9 @@ export class BrowserEditingSession {
             !item.hidden &&
             (control.semanticFocus || item.isEnabled !== false),
         );
-      this.controls = this.controls.filter(available);
+      this.controls = this.controls.filter((control) =>
+        "down" in control ? control.current(surface) : available(control),
+      );
       const waiting = this.waiting;
       const reply = surface.accessibilityActionResponse;
       const answered =
@@ -378,6 +492,48 @@ export class BrowserEditingSession {
       this.flushControls();
     }
     this.clipboard.present(frame, grant);
+  }
+
+  /** Overwrite and writing tools can intentionally change a typed span.
+   * Only follow the confirmed insertion point for plain typing. A native
+   * selection, IME replacement or drop still addresses the old document. */
+  private followTyping(node: HostWireAccessibilityNode | undefined): boolean {
+    const selection = node?.textSelection;
+    if (
+      !selection ||
+      node.value?.type !== "text" ||
+      node.role === "secureField" ||
+      node.hidden ||
+      node.isEnabled === false ||
+      !this.frame?.editable ||
+      this.panelActive ||
+      selection[0] !== selection[1] ||
+      !Number.isInteger(selection[1]) ||
+      selection[1] < 0 ||
+      selection[1] > node.value.value.length
+    )
+      return false;
+    for (const [index, pending] of this.queue.entries()) {
+      const { input } = pending;
+      if (input.name !== "textEdit2" || !("replacement" in input.data))
+        continue;
+      const edit = input.data;
+      if (
+        edit.phase !== "insert" ||
+        (!pending.useCurrentSelection && edit.start !== edit.end) ||
+        !isEditingCharacter(edit.replacement)
+      ) {
+        // Retire the stale range and its dependents, preserving the valid
+        // prefix of typing the user entered before that range.
+        for (const removed of this.queue.splice(index))
+          this.pendingUnits -= removed.units;
+        break;
+      }
+      pending.useCurrentSelection = true;
+    }
+    this.commandPending = true;
+    this.followingTyping = true;
+    return true;
   }
 
   private enqueue(pending: PendingInput): boolean {
@@ -445,7 +601,15 @@ export class BrowserEditingSession {
       this.report("The edit exceeds the browser input limit.");
       return;
     }
-    this.outstanding = { sequence, expected, gesture: pending.gesture };
+    this.outstanding = {
+      sequence,
+      expected,
+      gesture: pending.gesture,
+      typing:
+        input.name === "textEdit2" &&
+        "replacement" in input.data &&
+        input.data.phase === "insert",
+    };
     this.inputTimer = setTimeout(() => {
       this.clearPending();
       this.clearControls();
@@ -462,14 +626,15 @@ export class BrowserEditingSession {
     if (!frame || (target !== undefined && !this.matches(target))) return false;
     const key = browserKey(event, this.convention);
     if (!key) return false;
+    const binding = capturedShortcut(frame.capture, key);
     const captured =
-      capturesKey(frame.capture, key) ||
+      binding !== undefined ||
       (this.panelActive &&
         key.modifiers <= 1 &&
         (key.key === "character" || key.key === "space"));
     if (!captured && (!canvas || key.modifiers > 1 || key.key === "tab"))
       return false;
-    const shortcut = clipboardShortcut(key);
+    const shortcut = binding && clipboardShortcut(binding);
     const gesture: ClipboardGesture | undefined =
       shortcut === "paste" &&
       event.isTrusted &&
@@ -558,7 +723,7 @@ export class BrowserEditingSession {
     ];
     if (!key || !this.frame) return false;
     const data: BrowserKey = { key, modifiers: 0, phase: "press" };
-    if (!capturesKey(this.frame.capture, data)) return false;
+    if (!capturedShortcut(this.frame.capture, data)) return false;
     return this.enqueue({ input: { name: "key2", data } });
   }
 
@@ -593,7 +758,8 @@ export class BrowserEditingSession {
       this.projected = applyingEdit(before, edit);
     const accepted = this.enqueue({
       input: { name: "textEdit2", data: edit },
-      useCurrentSelection,
+      useCurrentSelection:
+        useCurrentSelection || (this.commandPending && edit.phase === "insert"),
     });
     if (!accepted) this.projected = before;
     return accepted;
@@ -661,6 +827,14 @@ export class BrowserEditingSession {
     text: string,
     phase: "insert" | "paste" | "commit",
   ): boolean {
+    const waiting = this.pendingFocus(target);
+    if (waiting && phase === "commit" && text) {
+      this.deferUntilFocus(
+        waiting,
+        replacingSelection(waiting.projected, text, phase),
+      );
+      return true;
+    }
     if (!text || !this.matches(target) || !this.frame?.editable) return false;
     if (phase === "paste") {
       // Match the control's line policy before deriving the result offsets.
@@ -694,6 +868,9 @@ export class BrowserEditingSession {
         ? replacingSelection(undefined, selection.text, phase)
         : undefined;
     if (!edit) return;
+    // Until the queue drains the DOM still contains the original optimistic
+    // spelling. Its ranges cannot address the rewritten document.
+    if (!waiting && this.followingTyping && edit.phase !== "insert") return;
     if (waiting) this.deferUntilFocus(waiting, edit);
     else this.queueEdit(edit);
   }

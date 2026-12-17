@@ -25,7 +25,13 @@ Additional release notes are available on
 ### Fixed
 
 - Typing, tabbing through a second field and activating Save in quick
-  succession preserves the order of edits and control actions.
+  succession preserves the order of edits and control actions. A Canvas
+  click also waits for the preceding edits to reach Swift.
+- Rapid typing follows the confirmed caret after overwrite or a smart
+  substitution. Starting composition while the field gains focus now
+  preserves the commit for that field.
+- Clipboard shortcuts can use the physical key on non-Latin layouts when
+  no binding claims the logical letter.
 - Moving focus between a text field and another control keeps the Canvas
   in place so the next pointer event lands on the displayed control.
 - Backspace in a read-only editor stays on the page in WebKit, including

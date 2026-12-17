@@ -1,7 +1,7 @@
 import {
   type BrowserClipboardResult,
   type BrowserEditingFrame,
-  type BrowserKey,
+  type EditingCapture,
   type EditingClipboard,
   editingTextFits,
 } from "./EditingWire.ts";
@@ -160,7 +160,7 @@ export class BrowserEditingClipboard {
 }
 
 export function clipboardShortcut(
-  key: BrowserKey,
+  key: EditingCapture,
 ): ClipboardGesture | undefined {
   if (key.modifiers === 1 && key.key === "insert") return "paste";
   if (key.modifiers === 1 && key.key === "delete") return "cut";

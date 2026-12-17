@@ -352,21 +352,27 @@ export function browserKey(
   };
 }
 
-export function capturesKey(
+/** The localized key takes priority over an alternative from the physical
+ * layout. Match the clipboard gesture to the same binding Swift will see. */
+export function capturedShortcut(
   capture: EditingCapture[],
   key: BrowserKey,
-): boolean {
+): EditingCapture | undefined {
   const character = key.character;
   const primary =
     character && key.modifiers > 1 && /^[A-Z]$/.test(character)
       ? character.toLowerCase()
       : character;
-  return capture.some(
-    (binding) =>
-      binding.modifiers === key.modifiers &&
-      binding.key === key.key &&
-      (binding.character === primary ||
-        (key.alternate !== undefined && binding.character === key.alternate)),
+  const find = (value: string | undefined) =>
+    capture.find(
+      (binding) =>
+        binding.modifiers === key.modifiers &&
+        binding.key === key.key &&
+        binding.character === value,
+    );
+  return (
+    find(primary) ??
+    (key.alternate === undefined ? undefined : find(key.alternate))
   );
 }
 

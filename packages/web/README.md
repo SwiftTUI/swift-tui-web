@@ -188,8 +188,10 @@ Tab and Shift+Tab traverse semantic controls immediately unless a focused
 editor explicitly captures the chord. Disabled controls are skipped. At the
 ends of the control list, focus can leave the scene. When you type and move
 on quickly, the browser keeps focus requests, early native edits and actions
-such as Save in order. It checks the new target and document before sending
-any edits. A shortcut needs a current capture grant and cannot be replayed
+such as Save in order. This includes Canvas presses. A delayed press is
+discarded if its target or grid changes. An input method can start composing
+before Swift confirms focus. Its commit still needs the matching document
+and grant. A shortcut needs a current capture grant and cannot be replayed
 on a later focus. The Edit button opens the focused editor's shared command
 list. Its reserved space keeps pointer targets in place. Individual commands
 remain available to assistive technology without adding a Tab stop for every
@@ -208,15 +210,20 @@ Native edits use replacement ranges and directed selection in UTF-16 units.
 Undo and redo use Swift history. A browser keeps one request outstanding and
 queues later edits in order. An unexpected reply, external text change or
 loss of the target invalidates dependent edits and restores the authoritative
-value. A reconnect clears the entire queue. Secure fields publish no value
-or selection and never issue copy or cut requests. Native password proxies
-clear committed input and clear again on blur, replacement and disposal.
+value. When Swift confirms an intentional rewrite such as overwrite or a
+smart substitution, queued typing follows the new caret. Selection and
+replacement ranges from the old text expire. A reconnect clears the entire
+queue. Secure fields publish no value or selection and never issue copy or
+cut requests. Native password proxies clear committed input and clear again
+on blur, replacement and disposal.
 
 Clipboard requests run on the originating browser. Browser permission,
 activation policy and secure context requirements still apply. A trusted paste
-shortcut can supply text through its native paste event. Only the matching
-acknowledged command can receive that text. A denied or timed-out operation
-is reported to Swift and does not automatically retry.
+shortcut can supply text through its native paste event. Clipboard shortcuts
+use a captured logical character first, then the physical key alternative
+for another layout. Only the matching acknowledged command can receive the
+paste text. The browser reports a denied or timed-out operation to Swift
+and does not automatically retry.
 Hiding the scene or page expires an outstanding clipboard operation. A late
 completion cannot submit text to the next document or connection.
 Cut removes the selection only after a matching confirmed write. Literal

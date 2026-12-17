@@ -1277,7 +1277,7 @@ export class AccessibilityTreeMounter {
     const { element } = control;
     const input = element as HTMLInputElement;
     const editing = this.editing;
-    let compositionEpoch: number | undefined;
+    let compositionEpoch: symbol | undefined;
     let previousValue = "";
     element.addEventListener("blur", () => {
       this.composing.delete(element);
@@ -1365,7 +1365,9 @@ export class AccessibilityTreeMounter {
       this.composing.add(element);
       this.nativeEchoes.delete(element);
       this.compositionCommits.delete(element);
-      compositionEpoch = editing?.compositionEpoch;
+      compositionEpoch = editing?.compositionEpoch(
+        this.currentModel(control)?.actionTarget,
+      );
       previousValue =
         this.currentModel(control)?.role === "secureField" ? "" : input.value;
     });
@@ -1387,7 +1389,7 @@ export class AccessibilityTreeMounter {
       if (!model) return;
       const text = (event as CompositionEvent).data;
       if (
-        compositionEpoch !== editing?.compositionEpoch ||
+        compositionEpoch !== editing?.compositionEpoch(model.actionTarget) ||
         (editing?.negotiated && !text)
       ) {
         // A new document or an outside edit superseded the native preedit.
@@ -1398,7 +1400,7 @@ export class AccessibilityTreeMounter {
       } else if (
         text &&
         input.value === previousValue &&
-        editing?.matches(model.actionTarget) &&
+        editing?.negotiated &&
         model.actionTarget
       ) {
         // Some engines apply the final value only after compositionend.

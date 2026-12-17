@@ -292,6 +292,105 @@ test.describe("Negotiated browser editing", () => {
     await expect(page.locator("textarea")).toHaveValue("after");
   });
 
+  test("a Canvas Save waits for both characters of a rapid edit", async ({
+    page,
+  }) => {
+    const save: HostWireAccessibilityNode = {
+      id: "save",
+      actionTarget: "save:2",
+      role: "button",
+      label: "Save",
+      rect: [0, 6, 10, 1],
+      actions: ["focus", "activate"],
+    };
+    const show = (text: string) =>
+      page.evaluate(
+        ({ node, binding, save, text }) => {
+          window.accessibilityActions.present(
+            [
+              {
+                ...node,
+                value: { type: "text", value: text },
+                textSelection: [text.length, text.length],
+              },
+              save,
+            ],
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            {
+              ...binding,
+              acknowledged: String(text.length),
+              revision: String(text.length + 1),
+            },
+          );
+        },
+        { node, binding, save, text },
+      );
+    const order = () =>
+      page.evaluate(() =>
+        window.accessibilityActions.inputRecords.flatMap((record) => {
+          if (record.startsWith("\x1etextEdit2:"))
+            return [
+              JSON.parse(record.slice(record.indexOf(":") + 1)).replacement,
+            ];
+          if (record.startsWith("\x1emouse2:") && /:(down|up):/.test(record))
+            return [record.split(":")[6]];
+          return [];
+        }),
+      );
+    await show("");
+    await page.keyboard.type("ab");
+    const box = await page.locator("canvas").boundingBox();
+    if (!box) throw new Error("Expected a canvas");
+    const { cellWidth, cellHeight } = await page.evaluate(
+      () => window.accessibilityActions.metrics,
+    );
+    await page.mouse.click(box.x + cellWidth * 3, box.y + cellHeight * 6.5);
+    expect(await order()).toEqual(["a"]);
+    await show("a");
+    expect(await order()).toEqual(["a", "b"]);
+    await show("ab");
+    expect(await order()).toEqual(["a", "b", "down", "up"]);
+  });
+
+  test("Insert immediately followed by typing waits for the new overwrite mode", async ({
+    page,
+  }) => {
+    const capture: Editing["capture"] = [{ key: "insert", modifiers: 0 }];
+    await paint(page, { capture }, "abc", { textSelection: [0, 0] });
+    await page.keyboard.press("Insert");
+    await page.keyboard.type("xy");
+    expect(await inputs(page)).toMatchObject([{ key: "insert" }]);
+    await paint(page, { capture, acknowledged: "1" }, "abc", {
+      textSelection: [0, 0],
+    });
+    expect((await inputs(page))[1]).toMatchObject({
+      phase: "insert",
+      replacement: "x",
+      start: 0,
+    });
+    await paint(
+      page,
+      { capture, typingTransformed: true, acknowledged: "2", revision: "2" },
+      "xbc",
+      { textSelection: [1, 1] },
+    );
+    expect((await inputs(page))[2]).toMatchObject({
+      phase: "insert",
+      replacement: "y",
+      start: 1,
+    });
+    await paint(
+      page,
+      { capture, typingTransformed: true, acknowledged: "3", revision: "3" },
+      "xyc",
+      { textSelection: [2, 2] },
+    );
+    await expect(page.locator("textarea")).toHaveValue("xyc");
+  });
+
   test("moving focus away from a field keeps the Canvas and pointer targets in place", async ({
     page,
   }) => {
@@ -567,9 +666,13 @@ test.describe("Negotiated browser editing", () => {
     ]);
   });
 
-  test("immediately tabbing away from a newly filled field retains the committed text", async ({
-    page,
-  }) => {
+  function paintName(
+    page: Page,
+    focused: boolean,
+    text = "",
+    head = text.length,
+    changes: Partial<Editing> = {},
+  ) {
     const name: HostWireAccessibilityNode = {
       ...node,
       id: "name",
@@ -577,53 +680,110 @@ test.describe("Negotiated browser editing", () => {
       label: "Name",
       actionTarget: "name:2",
       rect: [0, 6, 24, 1],
+      value: { type: "text", value: text },
+      textSelection: [head, head],
     };
-    const show = async (focused: boolean, text = "") =>
-      page.evaluate(
-        ({ node, name, binding, focused, text }) => {
-          window.accessibilityActions.present(
-            [
-              { ...node, isFocused: !focused },
-              {
-                ...name,
-                isFocused: focused,
-                value: { type: "text", value: text },
-                textSelection: [text.length, text.length],
-              },
-            ],
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            focused
-              ? {
-                  ...binding,
-                  target: "name:2",
-                  generation: "4",
-                  editor: "textField",
-                  acknowledged: text ? "1" : "0",
-                  revision: text ? "2" : "1",
-                }
-              : binding,
-          );
-        },
-        { node, name, binding, focused, text },
+    return page.evaluate(
+      ({ node, binding, name, focused, changes }) => {
+        window.accessibilityActions.present(
+          [
+            { ...node, isFocused: !focused },
+            { ...name, isFocused: focused },
+          ],
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          focused
+            ? {
+                ...binding,
+                target: "name:2",
+                generation: "4",
+                editor: "textField",
+                ...changes,
+              }
+            : binding,
+        );
+      },
+      { node, binding, name, focused, changes },
+    );
+  }
+
+  test("typing immediately after Tab follows the confirmed overwrite caret", async ({
+    page,
+  }) => {
+    await paintName(page, false, "abc", 0);
+    await page.keyboard.press("Tab");
+    const field = page.getByRole("textbox", { name: "Name" });
+    await expect(field).toBeFocused();
+    await page.keyboard.type("xy");
+    expect(await inputs(page)).toHaveLength(0);
+    await paintName(page, true, "abc", 0);
+    expect(await inputs(page)).toMatchObject([
+      { target: "name:2", phase: "insert", replacement: "x", start: 0 },
+    ]);
+    await paintName(page, true, "xbc", 1, {
+      acknowledged: "1",
+      revision: "2",
+      typingTransformed: true,
+    });
+    expect((await inputs(page))[1]).toMatchObject({
+      target: "name:2",
+      phase: "insert",
+      replacement: "y",
+      start: 1,
+    });
+    await paintName(page, true, "xyc", 2, {
+      acknowledged: "2",
+      revision: "3",
+      typingTransformed: true,
+    });
+    await expect(field).toHaveValue("xyc");
+  });
+
+  test("a composition started just after Tab survives its matching focus grant", async ({
+    page,
+  }) => {
+    await paintName(page, false);
+    await page.keyboard.press("Tab");
+    const field = page.getByRole("textbox", { name: "Name" });
+    await expect(field).toBeFocused();
+    await field.evaluate((element) => {
+      element.dispatchEvent(
+        new CompositionEvent("compositionstart", { bubbles: true }),
       );
+      (element as HTMLInputElement).value = "漢";
+    });
+    await paintName(page, true);
+    expect(await inputs(page)).toEqual([]);
+    await field.evaluate((element) =>
+      element.dispatchEvent(
+        new CompositionEvent("compositionend", { bubbles: true, data: "漢" }),
+      ),
+    );
+    expect(await inputs(page)).toMatchObject([
+      { target: "name:2", generation: "4", phase: "commit", replacement: "漢" },
+    ]);
+  });
+
+  test("immediately tabbing away from a newly filled field retains the committed text", async ({
+    page,
+  }) => {
     const notes = page.getByRole("textbox", { name: "Notes" });
     const field = page.getByRole("textbox", { name: "Name" });
-    await show(false);
+    await paintName(page, false);
     await page.keyboard.press("Tab");
     await field.fill("Ada");
     await page.keyboard.press("Shift+Tab");
     await expect(notes).toBeFocused();
     expect(await inputs(page)).toHaveLength(0);
-    await show(true);
+    await paintName(page, true);
     await expect(field).toHaveValue("Ada");
     await expect(notes).toBeFocused();
     expect(await inputs(page)).toMatchObject([
       { target: "name:2", generation: "4", replacement: "Ada" },
     ]);
-    await show(true, "Ada");
+    await paintName(page, true, "Ada", 3, { acknowledged: "1", revision: "2" });
     await expect(notes).toBeFocused();
     const order = await page.evaluate(() =>
       window.accessibilityActions.inputRecords

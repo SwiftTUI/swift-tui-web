@@ -142,7 +142,12 @@ test("the decoder validates a full and a delta acknowledgement and does not inhe
     styles: [],
     deltaRows: [],
   };
-  const ack = { ...base, acknowledged: "1", revision: "9" };
+  const ack = {
+    ...base,
+    acknowledged: "1",
+    revision: "9",
+    typingTransformed: true,
+  };
   expect(deliver({ ...delta, editingInputV2: ack })?.editingInputV2).toEqual(
     ack,
   );
@@ -164,6 +169,13 @@ test("the decoder validates a full and a delta acknowledgement and does not inhe
     { editor: "secureField", visibleRange: [0, 1] },
     { editor: "secureField", selectionRects: [[0, 0, 1, 1]] },
     { panelActive: 1 },
+    { typingTransformed: true },
+    { ...ack, typingTransformed: 1 },
+    { ...ack, accepted: false },
+    { ...ack, editor: "secureField" },
+    { ...ack, panelActive: true },
+    { ...ack, editable: false },
+    { ...ack, editor: undefined, editable: undefined },
     { caret: [0, "0", 1, 1] },
   ]) {
     expect(isBrowserEditingFrame({ ...base, ...invalid })).toBe(false);
@@ -346,6 +358,237 @@ test("typing after a captured movement resolves against the acknowledged caret",
   session.reset();
 });
 
+test("overwrite advances by a source grapheme and stops at a line break", () => {
+  const { session, records, data } = harness();
+  const original = "👩🏽‍🚀a\r\nb";
+  const show = (count: number, text: string) =>
+    session.present(
+      frame(
+        {
+          typingTransformed: count === 1 || count === 2 ? true : undefined,
+          acknowledged: String(count),
+          revision: String(8 + count),
+        },
+        text,
+        [count, count],
+      ),
+    );
+  show(0, original);
+  for (const typed of ["x", "xy", "xyZ"]) {
+    session.nativeEdit(
+      "notes",
+      {
+        text: typed.concat("👩🏽‍🚀a\nb"),
+        anchor: typed.length,
+        head: typed.length,
+      },
+      "insert",
+    );
+  }
+  expect(records).toHaveLength(1);
+  show(1, "xa\r\nb");
+  expect(data(1)).toMatchObject({ start: 1, end: 1, replacement: "y" });
+  show(2, "xy\r\nb");
+  expect(data(2)).toMatchObject({ start: 2, end: 2, replacement: "Z" });
+  show(3, "xyZ\r\nb");
+  expect(session.preservesNativeValue("notes")).toBe(false);
+  session.reset();
+});
+
+test("an unexpected overwrite result retires the dependent edits", () => {
+  const { session, records } = harness();
+  session.present(frame({}, "abc", [0, 0]));
+  session.nativeEdit("notes", { text: "xabc", anchor: 1, head: 1 }, "insert");
+  session.nativeEdit("notes", { text: "xyabc", anchor: 2, head: 2 }, "insert");
+  session.present(frame({ revision: "9", acknowledged: "1" }, "xbc!", [1, 1]));
+  expect(records).toHaveLength(1);
+  expect(session.preservesNativeValue("notes")).toBe(false);
+  session.reset();
+});
+
+test("a confirmed substitution moves queued typing to Swift's resulting caret", () => {
+  const { session, data, records } = harness();
+  session.present(frame({}, "brb"));
+  session.nativeEdit("notes", { text: "brb ", anchor: 4, head: 4 }, "insert");
+  session.nativeEdit("notes", { text: "brb a", anchor: 5, head: 5 }, "insert");
+  const result = "be right back ";
+  session.present(
+    frame(
+      { acknowledged: "1", typingTransformed: true, revision: "10" },
+      result,
+    ),
+  );
+  expect(records).toHaveLength(2);
+  expect(data(1)).toMatchObject({
+    start: result.length,
+    end: result.length,
+    replacement: "a",
+    revision: "10",
+  });
+  session.nativeEdit("notes", { text: "brb ab", anchor: 6, head: 6 }, "insert");
+  session.present(
+    frame({ acknowledged: "2", revision: "11" }, result.concat("a")),
+  );
+  expect(data(2)).toMatchObject({
+    start: result.length + 1,
+    end: result.length + 1,
+    replacement: "b",
+  });
+  session.reset();
+});
+
+test("typing acknowledgements never retarget stale, missing or complex ranges", () => {
+  for (const reason of [
+    "stale",
+    "rejected",
+    "generation",
+    "missing",
+    "outside",
+    "selected",
+    "composition",
+    "selection",
+    "paste",
+    "non-typing",
+  ]) {
+    const { session, records } = harness();
+    session.present(frame({}, "teh"));
+    session.nativeEdit(
+      "notes",
+      { text: "teh ", anchor: 4, head: 4 },
+      reason === "non-typing" ? "commit" : "insert",
+    );
+    if (reason === "selection")
+      session.nativeEdit(
+        "notes",
+        { text: "teh ", anchor: 0, head: 3 },
+        "selection",
+      );
+    else
+      session.nativeEdit(
+        "notes",
+        { text: "teh x", anchor: 5, head: 5 },
+        reason === "composition"
+          ? "commit"
+          : reason === "paste"
+            ? "paste"
+            : "insert",
+      );
+    const next = frame(
+      {
+        acknowledged: reason === "stale" ? "2" : "1",
+        revision: "10",
+        typingTransformed: true,
+        accepted: reason !== "rejected",
+        generation: reason === "generation" ? "5" : "4",
+      },
+      "the ",
+    );
+    const node = next.accessibilityTree[0];
+    if (reason === "missing") delete node.textSelection;
+    if (reason === "outside") node.textSelection = [7, 7];
+    if (reason === "selected") node.textSelection = [1, 2];
+    session.present(next);
+    expect(records).toHaveLength(1);
+    expect(session.preservesNativeValue("notes")).toBe(false);
+    session.reset();
+  }
+});
+
+test("a subsequent native range cannot cancel earlier typing or select stale offsets", () => {
+  for (const selectEarly of [true, false]) {
+    const { session, records, data } = harness();
+    session.present(frame({}, "brb"));
+    session.nativeEdit("notes", { text: "brb ", anchor: 4, head: 4 }, "insert");
+    session.nativeEdit(
+      "notes",
+      { text: "brb a", anchor: 5, head: 5 },
+      "insert",
+    );
+    const select = () =>
+      session.nativeEdit(
+        "notes",
+        { text: "brb a", anchor: 1, head: 3 },
+        "selection",
+      );
+    if (selectEarly) select();
+    session.present(
+      frame(
+        { acknowledged: "1", typingTransformed: true, revision: "10" },
+        "be right back ",
+      ),
+    );
+    if (!selectEarly) select();
+    expect(records).toHaveLength(2);
+    expect(data(1)).toMatchObject({ start: 14, end: 14, replacement: "a" });
+    session.present(
+      frame({ acknowledged: "2", revision: "11" }, "be right back a"),
+    );
+    expect(records).toHaveLength(2);
+    expect(session.preservesNativeValue("notes")).toBe(false);
+    session.reset();
+  }
+});
+
+test("a Canvas press cannot cross a lost lease, cancellation or changed target", () => {
+  const encode = (text: string) => new TextEncoder().encode(text);
+  for (const reason of [
+    "drag",
+    "whileHeld",
+    "cancel",
+    "reset",
+    "removed",
+    "disabled",
+    "resized",
+    "epoch",
+    "geometry",
+    "viewport",
+  ]) {
+    const { session, records } = harness();
+    const first = frame();
+    session.present(first);
+    session.nativeEdit("notes", { text: "a", anchor: 1, head: 1 }, "insert");
+    session.pointerDown(encode("down"), first, 1.5, 0.5);
+    session.pointerMove(encode("drag1"));
+    session.pointerMove(encode("drag2"));
+    if (reason !== "whileHeld")
+      session.pointerEnd(encode("up"), reason === "cancel");
+    expect(records).toHaveLength(1);
+    const next = frame({ acknowledged: "1", revision: "9" }, "a");
+    if (reason === "reset") session.reset();
+    if (reason === "epoch") next.epoch = 1;
+    if (reason === "removed") next.accessibilityTree[0].actionTarget = "other";
+    if (reason === "disabled") next.accessibilityTree[0].isEnabled = false;
+    if (reason === "geometry") next.geometryRevision = 2;
+    if (reason === "viewport") next.viewportRevision = 3;
+    if (reason === "resized") next.width = 26;
+    session.present(next);
+    if (reason === "whileHeld") session.pointerEnd(encode("up"));
+    expect(records.slice(1)).toEqual(
+      reason === "drag" || reason === "whileHeld"
+        ? ["down", "drag2", "up"]
+        : [],
+    );
+    session.reset();
+  }
+});
+
+test("a new encoding epoch cannot acknowledge edits or controls from its predecessor", () => {
+  const { session, records } = harness();
+  session.present({ ...frame(), epoch: 1 });
+  session.nativeEdit("notes", { text: "a", anchor: 1, head: 1 }, "insert");
+  session.nativeEdit("notes", { text: "ab", anchor: 2, head: 2 }, "insert");
+  session.controlAction(frame().accessibilityTree[0], "activate", "1", () =>
+    records.push("activate"),
+  );
+  session.present({
+    ...frame({ acknowledged: "1", revision: "9" }, "a"),
+    epoch: 2,
+  });
+  expect(records).toHaveLength(1);
+  expect(session.preservesNativeValue("notes")).toBe(false);
+  session.reset();
+});
+
 test("DOM CRLF normalization preserves untouched source and both endpoints of a backward range", () => {
   const original = { text: "a\r\n😀e\u0301", anchor: 5, head: 3 };
   expect(nativeMirror(original)).toEqual({
@@ -480,6 +723,70 @@ test("clipboard authority is single-use, tied to the acknowledging command and e
   session.reset();
 });
 
+test("clipboard gestures use the captured logical key before its layout alternative", () => {
+  const capture = ["c", "x", "v"].flatMap((character) =>
+    [4, 8].map((modifiers) => ({
+      key: "character" as const,
+      character,
+      modifiers,
+    })),
+  );
+  for (const modifiers of [4, 8]) {
+    for (const [character, code, operation] of [
+      ["с", "KeyC", "copy"],
+      ["ч", "KeyX", "cut"],
+      ["м", "KeyV", "paste"],
+      ["v", "KeyC", "paste"],
+    ] as const) {
+      const { session, data } = harness();
+      session.present(frame({ capture }));
+      const press = key(character, {
+        code,
+        ctrlKey: modifiers === 4,
+        metaKey: modifiers === 8,
+        isTrusted: true,
+      });
+      expect(session.key(press, "notes")).toBe(true);
+      expect(session.clipboard.consumedEvent(operation)).toBe(true);
+      expect(data(0)).toMatchObject({
+        character,
+        alternate: code.slice(-1).toLowerCase(),
+      });
+      if (operation === "paste") {
+        expect(press.defaultPrevented).toBeFalsy();
+        session.clipboard.capturePaste({
+          isTrusted: true,
+          clipboardData: { getData: () => "literal" },
+        } as unknown as ClipboardEvent);
+        session.present(
+          frame({
+            capture,
+            acknowledged: "1",
+            clipboard: { id: "5", operation: "read" },
+          }),
+        );
+        expect(data(1)).toMatchObject({
+          requestID: "5",
+          outcome: "text",
+          text: "literal",
+        });
+      } else expect(press.defaultPrevented).toBe(true);
+      session.reset();
+    }
+  }
+  const { session } = harness();
+  session.present(
+    frame({
+      capture: [...capture, { key: "character", character: "м", modifiers: 8 }],
+    }),
+  );
+  const overridden = key("м", { code: "KeyV", metaKey: true, isTrusted: true });
+  expect(session.key(overridden, "notes")).toBe(true);
+  expect(overridden.defaultPrevented).toBe(true);
+  expect(session.clipboard.consumedEvent("paste")).toBe(false);
+  session.reset();
+});
+
 test("native paste data stays with its trusted command through the FIFO", () => {
   const { session, records, data } = harness();
   const capture = [{ key: "character" as const, character: "v", modifiers: 8 }];
@@ -567,6 +874,38 @@ test("a clipboard gesture pending acknowledgement does not survive hiding a scen
   await Bun.sleep(0);
   expect(reads).toBe(0);
   expect(data(1)).toMatchObject({ requestID: "1", outcome: "denied" });
+  session.reset();
+});
+
+test("a Canvas press also waits for edits typed before focus was granted", () => {
+  const { session, records, data } = harness();
+  const notes = frame();
+  const name = {
+    ...notes.accessibilityTree[0],
+    id: "name",
+    role: "textField",
+    actionTarget: "next",
+  };
+  const first = {
+    ...notes,
+    accessibilityTree: [...notes.accessibilityTree, name],
+  };
+  session.present(first);
+  session.controlAction(name, "focus", "1", () => records.push("focus"));
+  session.nativeEdit("next", { text: "a", anchor: 1, head: 1 }, "insert");
+  session.pointerDown(new TextEncoder().encode("down"), first, 1, 0);
+  session.pointerEnd(new TextEncoder().encode("up"));
+  expect(records).toEqual(["focus"]);
+  const second = {
+    target: "next",
+    generation: "5",
+    editor: "textField" as const,
+  };
+  session.present(frame(second));
+  expect(data(1)).toMatchObject({ target: "next", replacement: "a" });
+  expect(records).toHaveLength(2);
+  session.present(frame({ ...second, acknowledged: "1", revision: "9" }, "a"));
+  expect(records.slice(2)).toEqual(["down", "up"]);
   session.reset();
 });
 

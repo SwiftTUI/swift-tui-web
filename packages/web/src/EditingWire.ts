@@ -45,6 +45,8 @@ export interface BrowserEditingFrame {
   capture: EditingCapture[];
   editor?: "secureField" | "textField" | "textEditor";
   editable?: boolean;
+  /** Swift intentionally rewrote the last accepted typed grapheme. */
+  typingTransformed?: boolean;
   panelActive?: boolean;
   clipboard?: EditingClipboard;
   caret?: HostWireRect;
@@ -179,6 +181,17 @@ export function isBrowserEditingFrame(
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const frame = value as BrowserEditingFrame;
   const secure = frame.editor === "secureField";
+  if (
+    frame.typingTransformed !== undefined &&
+    (frame.typingTransformed !== true ||
+      !frame.accepted ||
+      frame.acknowledged === "0" ||
+      secure ||
+      !frame.editable ||
+      !frame.editor ||
+      frame.panelActive)
+  )
+    return false;
   if (
     !frame.editor &&
     (frame.anchorBounds !== undefined ||

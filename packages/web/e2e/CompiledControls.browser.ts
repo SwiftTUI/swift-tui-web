@@ -276,6 +276,21 @@ test("compiled producer cancels a real drag without completion and accepts the n
   await expect(
     page.getByRole("spinbutton", { name: "Quantity", exact: true }),
   ).toBeAttached();
+  // The first frame can reveal editor controls and resize the Canvas.
+  // Wait until Swift has presented the current grid before measuring a drag.
+  await page.waitForFunction(() => {
+    const { frames, geometry, geometryTimings } =
+      window.__compiledWasm.snapshot();
+    const grid = geometry[0];
+    const latest = geometryTimings.at(-1);
+    return (
+      grid &&
+      !grid.projected &&
+      latest?.painted !== undefined &&
+      latest.revision === grid.revision &&
+      frames.controls?.geometryRevision === grid.revision
+    );
+  });
   const point = await page.evaluate(() => {
     const frame = window.__compiledWasm.snapshot().frames.controls!;
     const row = frame.rows.findIndex((row) =>

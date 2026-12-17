@@ -1124,7 +1124,7 @@ export class WebHostSceneRuntime {
       if (editor) this.accessibilityTree?.focusTextInput(editor);
       else this.terminalMount.focus?.({ preventScroll: true });
       this.terminalMount.setPointerCapture?.(event.pointerId);
-      this.onInput(
+      this.editing.pointerDown(
         this.inputEncoder.encodePointerDown(
           location,
           button,
@@ -1132,6 +1132,9 @@ export class WebHostSceneRuntime {
           this.pointerRevision,
           this.pointerViewportRevision,
         ),
+        this.currentFrame,
+        location.x,
+        location.y,
       );
       event.preventDefault();
     };
@@ -1190,7 +1193,7 @@ export class WebHostSceneRuntime {
       const button =
         this.inputEncoder.pointerButton(event.button) ??
         this.activePointerButton;
-      this.onInput(
+      this.editing.pointerEnd(
         this.inputEncoder.encodePointerUp(
           location,
           button,
@@ -1231,7 +1234,7 @@ export class WebHostSceneRuntime {
         this.terminalMount.style.cursor =
           this.linkTarget(location) !== undefined ? "pointer" : "";
       }
-      this.onInput(
+      this.editing.pointerMove(
         this.inputEncoder.encodePointerMove(
           location,
           this.activePointerButton,
@@ -1499,13 +1502,14 @@ export class WebHostSceneRuntime {
     if (id !== undefined) {
       this.canceledPointerId = id;
       if (location)
-        this.onInput(
+        this.editing.pointerEnd(
           this.inputEncoder.encodePointerCancel(
             location,
             revision,
             viewportRevision,
             id,
           ),
+          true,
         );
       if (this.terminalMount.hasPointerCapture?.(id))
         this.terminalMount.releasePointerCapture?.(id);
