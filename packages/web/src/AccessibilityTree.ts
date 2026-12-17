@@ -1335,7 +1335,8 @@ export class AccessibilityTreeMounter {
         if (operation === "paste") {
           const text = event.clipboardData?.getData("text/plain");
           if (!text) return;
-          if (editing.panelActive) editing.panelText(model.actionTarget, text);
+          if (editing.panelActive)
+            editing.panelText(model.actionTarget, text, "paste");
           else editing.insert(model.actionTarget, text, "paste");
           this.suppressNativeEcho(element, "insertFromPaste");
         } else if (model.role !== "secureField" && !editing.panelActive) {
@@ -1395,7 +1396,7 @@ export class AccessibilityTreeMounter {
         // A new document or an outside edit superseded the native preedit.
         this.restoreNative(control);
       } else if (editing?.panelActive && model.actionTarget) {
-        editing.panelText(model.actionTarget, text);
+        editing.panelText(model.actionTarget, text, "commit");
         this.restoreNative(control);
       } else if (
         text &&

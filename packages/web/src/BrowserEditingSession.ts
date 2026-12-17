@@ -39,6 +39,8 @@ interface PendingInput {
   /** A key command may move the caret. Resolve a subsequent typed insertion
    * against its acknowledged selection, never the pre-command caret. */
   useCurrentSelection?: boolean;
+  /** Absolute native ranges belong to the text displayed when captured. */
+  rangeEpoch?: symbol;
 }
 
 interface PendingControl {
@@ -430,6 +432,13 @@ export class BrowserEditingSession {
         : undefined;
     this.frame = frame;
     this.authority = documentMirror(node);
+    // A browser permission prompt can finish while an intervening edit is
+    // still in flight. Once Swift retires that request, discard even a
+    // locally completed reply before it can disclose text or reject typing.
+    if (previous?.clipboard && previous.clipboard.id !== frame.clipboard?.id)
+      this.queue = this.queue.filter(
+        ({ input }) => input.name !== "clipboardResult2",
+      );
     const ack = BigInt(frame.acknowledged);
     if (ack > this.sequence) this.sequence = ack;
     if (changed) {
@@ -453,7 +462,6 @@ export class BrowserEditingSession {
         if (diverged || (!expected && previous?.revision !== frame.revision))
           this.mirrorEpoch = Symbol();
         if (this.queue.length === 0) this.clearPending();
-        else this.flush();
       }
     } else if (previous?.revision !== frame.revision) {
       this.mirrorEpoch = Symbol();
@@ -461,6 +469,10 @@ export class BrowserEditingSession {
     } else if (!this.outstanding) {
       this.projected = this.authority;
     }
+    // A trusted paste can complete synchronously in this frame. Give that
+    // reply its turn before typing, a second shortcut or Save changes focus.
+    this.clipboard.present(frame, grant);
+    this.flush();
     if (this.waiting || this.controls.length) {
       const available = (control: {
         target: string;
@@ -491,7 +503,6 @@ export class BrowserEditingSession {
       }
       this.flushControls();
     }
-    this.clipboard.present(frame, grant);
   }
 
   /** Overwrite and writing tools can intentionally change a typed span.
@@ -556,7 +567,10 @@ export class BrowserEditingSession {
       return false;
     }
     this.pendingUnits += units;
-    this.queue.push({ ...pending, units });
+    const item = { ...pending, units };
+    if (pending.input.name === "clipboardResult2" && !this.outstanding)
+      this.queue.unshift(item);
+    else this.queue.push(item);
     if (
       !("replacement" in pending.input.data) ||
       pending.input.data.dropX !== undefined
@@ -572,6 +586,14 @@ export class BrowserEditingSession {
     const pending = this.queue.shift();
     if (!pending) return;
     this.pendingUnits -= pending.units;
+    if (
+      pending.rangeEpoch &&
+      pending.rangeEpoch !== this.mirrorEpoch &&
+      !pending.useCurrentSelection
+    ) {
+      this.clearPending();
+      return;
+    }
     let input = pending.input;
     let expected: TextMirror | undefined;
     if (input.name === "textEdit2" && "replacement" in input.data) {
@@ -700,9 +722,16 @@ export class BrowserEditingSession {
    * The filter owns those events while open, even in a read-only document. */
   panelInput(target: string, event: InputEvent): boolean {
     if (!this.panelActive || !this.matches(target)) return false;
-    if (event.data && event.inputType.startsWith("insert"))
-      this.panelText(target, event.data);
-    else this.inputKey(event.inputType);
+    if (event.data && event.inputType.startsWith("insert")) {
+      const phase =
+        event.inputType === "insertText" && isEditingCharacter(event.data)
+          ? "insert"
+          : event.inputType.startsWith("insertFromPaste") ||
+              event.inputType === "insertFromDrop"
+            ? "paste"
+            : "commit";
+      this.panelText(target, event.data, phase);
+    } else this.inputKey(event.inputType);
     return true;
   }
 
@@ -727,7 +756,11 @@ export class BrowserEditingSession {
     return this.enqueue({ input: { name: "key2", data } });
   }
 
-  panelText(target: string, text: string): void {
+  panelText(
+    target: string,
+    text: string,
+    phase: "insert" | "commit" | "paste",
+  ): void {
     if (
       !this.panelActive ||
       !this.matches(target) ||
@@ -738,7 +771,7 @@ export class BrowserEditingSession {
     this.enqueue({
       input: {
         name: "textEdit2",
-        data: replacingSelection(undefined, text, "insert"),
+        data: replacingSelection(undefined, text, phase),
       },
     });
   }
@@ -758,6 +791,7 @@ export class BrowserEditingSession {
       this.projected = applyingEdit(before, edit);
     const accepted = this.enqueue({
       input: { name: "textEdit2", data: edit },
+      rangeEpoch: this.commandPending && before ? this.mirrorEpoch : undefined,
       useCurrentSelection:
         useCurrentSelection || (this.commandPending && edit.phase === "insert"),
     });
@@ -818,7 +852,7 @@ export class BrowserEditingSession {
 
   paste(text: string): void {
     if (!this.frame?.editor) return;
-    if (this.panelActive) this.panelText(this.frame.target, text);
+    if (this.panelActive) this.panelText(this.frame.target, text, "paste");
     else this.insert(this.frame.target, text, "paste");
   }
 
@@ -872,6 +906,18 @@ export class BrowserEditingSession {
     // spelling. Its ranges cannot address the rewritten document.
     if (!waiting && this.followingTyping && edit.phase !== "insert") return;
     if (waiting) this.deferUntilFocus(waiting, edit);
-    else this.queueEdit(edit);
+    else {
+      // An IME can commit while a paste is waiting for its reply. Only a
+      // direct insertion at the selected range follows the resulting caret.
+      const atSelection =
+        this.commandPending &&
+        !!previous &&
+        !!edit.replacement &&
+        edit.start === Math.min(previous.anchor, previous.head) &&
+        edit.end === Math.max(previous.anchor, previous.head) &&
+        edit.anchor === edit.head &&
+        edit.head === edit.start + edit.replacement.length;
+      this.queueEdit(edit, atSelection);
+    }
   }
 }

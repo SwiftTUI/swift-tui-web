@@ -565,7 +565,7 @@ test.describe("Negotiated browser editing", () => {
     await expect(page.getByRole("button", { name: "Edit" })).toBeHidden();
   });
 
-  test("Edit opens the active panel and its filter receives printable keys and a single IME commit", async ({
+  test("Edit opens the active panel and its filter receives printable keys, IME and paste once", async ({
     page,
   }) => {
     await page.getByRole("button", { name: "Edit", exact: true }).click();
@@ -599,10 +599,22 @@ test.describe("Negotiated browser editing", () => {
         new CompositionEvent("compositionend", { bubbles: true, data: "日本" }),
       );
     });
-    expect((await inputs(page))[2]).toMatchObject({
-      phase: "insert",
-      replacement: "日本",
+    await paint(page, {
+      generation: "4",
+      acknowledged: "3",
+      panelActive: true,
     });
+    await page.locator("textarea").evaluate((element) => {
+      const paste = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, "clipboardData", {
+        value: { getData: () => "語" },
+      });
+      element.dispatchEvent(paste);
+    });
+    expect((await inputs(page)).slice(2)).toMatchObject([
+      { phase: "commit", start: 0, end: 0, replacement: "日本" },
+      { phase: "paste", start: 0, end: 0, replacement: "語" },
+    ]);
     await expect(page.locator("textarea")).toHaveValue("");
   });
 
@@ -920,7 +932,7 @@ test.describe("Negotiated browser editing", () => {
     expect(await inputs(page)).toMatchObject([
       { phase: "insert", start: 0, end: 0, replacement: "a" },
       { key: "backspace", modifiers: 0 },
-      { phase: "insert", start: 0, end: 0, replacement: "語" },
+      { phase: "commit", start: 0, end: 0, replacement: "語" },
     ]);
     await paint(
       page,

@@ -529,6 +529,38 @@ test("a subsequent native range cannot cancel earlier typing or select stale off
   }
 });
 
+test("software keyboard and Canvas panel input keep typing, commits and paste distinct", () => {
+  const panel = { panelActive: true, editable: false };
+  for (const [inputType, text, phase] of [
+    ["insertText", "x", "insert"],
+    ["insertText", "word", "commit"],
+    ["insertReplacementText", "é", "commit"],
+    ["insertFromComposition", "漢", "commit"],
+    ["insertFromPaste", "y", "paste"],
+    ["insertFromDrop", "😀", "paste"],
+    ["canvas", "literal", "paste"],
+  ] as const) {
+    const { session, records, data } = harness();
+    session.present(frame(panel, "abc"));
+    if (inputType === "canvas") session.paste(text);
+    else session.panelInput("notes", { inputType, data: text } as InputEvent);
+    expect(data(0)).toMatchObject({
+      phase,
+      replacement: text,
+      start: 0,
+      end: 0,
+      anchor: text.length,
+      head: text.length,
+    });
+    session.paste("queued filter input");
+    session.present(
+      frame({ generation: "5", acknowledged: "1", panelActive: false }, "abc"),
+    );
+    expect(records).toHaveLength(1);
+    session.reset();
+  }
+});
+
 test("a Canvas press cannot cross a lost lease, cancellation or changed target", () => {
   const encode = (text: string) => new TextEncoder().encode(text);
   for (const reason of [
@@ -787,22 +819,134 @@ test("clipboard gestures use the captured logical key before its layout alternat
   session.reset();
 });
 
+const pasteCapture = [
+  { key: "character" as const, character: "v", modifiers: 8 },
+];
+
+function trustedPaste(session: BrowserEditingSession, text: string) {
+  const press = key("v", { metaKey: true, isTrusted: true });
+  expect(session.key(press, "notes")).toBe(true);
+  expect(press.defaultPrevented).toBeFalsy();
+  const deliver = (value: string, isTrusted: boolean) =>
+    session.clipboard.capturePaste({
+      isTrusted,
+      clipboardData: { getData: () => value },
+    } as unknown as ClipboardEvent);
+  expect(deliver("untrusted", false)).toBe(true);
+  expect(deliver(text, true)).toBe(true);
+  expect(deliver("duplicate", true)).toBe(true);
+}
+
+test("a captured paste finishes before later typing, a second paste or Canvas Save", () => {
+  const capture = pasteCapture;
+  for (const next of ["typing", "paste", "save", "ime", "range", "selection"]) {
+    const { session, records, data } = harness();
+    const surface = frame({ capture }, "abc", [1, 2]);
+    session.present(surface);
+    trustedPaste(session, "東京");
+    if (next === "typing") session.insert("notes", "b", "insert");
+    else if (next === "paste") trustedPaste(session, "大阪");
+    else if (next === "ime")
+      session.nativeEdit(
+        "notes",
+        { text: "a漢c", anchor: 2, head: 2 },
+        "commit",
+      );
+    else if (next === "range")
+      session.nativeEdit("notes", { text: "aa", anchor: 2, head: 2 }, "commit");
+    else if (next === "selection")
+      session.nativeEdit(
+        "notes",
+        { text: "abc", anchor: 0, head: 3 },
+        "selection",
+      );
+    else {
+      session.pointerDown(new TextEncoder().encode("down"), surface, 1, 0);
+      session.pointerEnd(new TextEncoder().encode("up"));
+    }
+    expect(records).toHaveLength(1);
+    session.present(
+      frame(
+        {
+          capture,
+          acknowledged: "1",
+          clipboard: { id: "7", operation: "read" },
+        },
+        "abc",
+        [1, 2],
+      ),
+    );
+    expect(records).toHaveLength(2);
+    expect(data(1)).toMatchObject({
+      requestID: "7",
+      outcome: "text",
+      text: "東京",
+    });
+    session.present(
+      frame({ capture, acknowledged: "2", revision: "9" }, "a東京c", [3, 3]),
+    );
+    if (next === "typing" || next === "ime") {
+      expect(data(2)).toMatchObject({
+        start: 3,
+        end: 3,
+        phase: next === "typing" ? "insert" : "commit",
+        replacement: next === "typing" ? "b" : "漢",
+        revision: "9",
+      });
+    } else if (next === "paste") {
+      expect(data(2)).toMatchObject({ character: "v" });
+      session.present(
+        frame(
+          {
+            capture,
+            acknowledged: "3",
+            revision: "9",
+            clipboard: { id: "8", operation: "read" },
+          },
+          "a東京c",
+          [3, 3],
+        ),
+      );
+      expect(data(3)).toMatchObject({
+        requestID: "8",
+        outcome: "text",
+        text: "大阪",
+      });
+    } else if (next === "save")
+      expect(records.slice(2)).toEqual(["down", "up"]);
+    else expect(records).toHaveLength(2);
+    session.reset();
+  }
+});
+
+test("an intervening edit retires a clipboard read that already finished locally", async () => {
+  const pending = Promise.withResolvers<string>();
+  const { session, data, records } = harness({
+    readText: () => pending.promise,
+    writeText: async () => {},
+  });
+  session.present(frame());
+  session.command("paste");
+  session.present(
+    frame({
+      acknowledged: "1",
+      clipboard: { id: "8", operation: "read" },
+    }),
+  );
+  session.insert("notes", "a", "insert");
+  pending.resolve("expired");
+  await Bun.sleep(0);
+  session.insert("notes", "b", "insert");
+  session.present(frame({ acknowledged: "2", revision: "9" }, "a"));
+  expect(records.join("")).not.toContain("expired");
+  expect(data(2)).toMatchObject({ replacement: "b", start: 1, end: 1 });
+  session.reset();
+});
+
 test("native paste data stays with its trusted command through the FIFO", () => {
   const { session, records, data } = harness();
-  const capture = [{ key: "character" as const, character: "v", modifiers: 8 }];
-  const paste = (text: string) => {
-    const press = key("v", { metaKey: true, isTrusted: true });
-    expect(session.key(press, "notes")).toBe(true);
-    expect(press.defaultPrevented).toBeFalsy();
-    const deliver = (value: string, isTrusted: boolean) =>
-      session.clipboard.capturePaste({
-        isTrusted,
-        clipboardData: { getData: () => value },
-      } as unknown as ClipboardEvent);
-    expect(deliver("untrusted", false)).toBe(true);
-    expect(deliver(text, true)).toBe(true);
-    expect(deliver("duplicate", true)).toBe(true);
-  };
+  const capture = pasteCapture;
+  const paste = (text: string) => trustedPaste(session, text);
   session.present(frame({ capture }));
   paste("blocked by an override");
   paste("the second action");
