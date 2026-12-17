@@ -63,6 +63,7 @@ const api = {
     announcements?: HostWireAccessibilityAnnouncement[],
     focusRequest?: HostWireAccessibilityFocusRequest,
     epoch?: number,
+    editingInputV2?: import("../dist/index.js").HostWireFrame["editingInputV2"],
   ) {
     bridge.stdout.write(
       new TextEncoder().encode(
@@ -76,6 +77,7 @@ const api = {
           rows: [],
           images: [],
           sequence: sequence++,
+          editingInputV2,
           accessibilityTree: nodes,
           accessibilityActionResponse: response,
           accessibilityFocusRequest: focusRequest,

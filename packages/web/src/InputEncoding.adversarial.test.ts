@@ -54,10 +54,14 @@ for (let id = 71; id <= 90; id++) {
         );
         break;
       case 80:
-        expect(encoder.encodeKey(key("e\u0301"))).toBeUndefined();
+        expect(text(encoder.encodeKey(key("e\u0301")))).toBe(
+          "\x1ekey:character:e%CC%81:0\n",
+        );
+        expect(encoder.encodeKey(key("ab"))).toBeUndefined();
         break;
       case 81:
-        expect(encoder.encodeKey(key("F1"))).toBeUndefined();
+        expect(text(encoder.encodeKey(key("F1")))).toBe("\x1ekey:f1:0\n");
+        expect(encoder.encodeKey(key("F25"))).toBeUndefined();
         break;
       case 82:
         expect(

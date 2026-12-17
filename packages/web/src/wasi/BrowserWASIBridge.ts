@@ -1,3 +1,4 @@
+import { browserEditingConvention } from "../EditingWire.ts";
 import {
   encodePointerCapabilitiesControlMessage,
   encodeRenderStyleControlMessage,
@@ -67,6 +68,8 @@ export class BrowserWASIBridge {
       SWIFTTUI_MODE: "browser",
       SWIFTTUI_TRANSPORT: "surface",
       SWIFTTUI_HOST_WIRE_DELTA: "1",
+      SWIFTTUI_HOST_WIRE_EDITING_INPUT_V2: "1",
+      SWIFTTUI_HOST_WIRE_EDITING_CONVENTION: browserEditingConvention(),
       SWIFTTUI_HOST_WIRE_RELATIVE_ACCESSIBILITY_PATHS: "1",
       SWIFTTUI_GEOMETRY_REVISIONS: "1",
       SWIFTTUI_SCENE: options.sceneId,

@@ -1,4 +1,5 @@
 import type { HostWireFrame } from "./HostWireTransport.ts";
+import type { CellLocation } from "./InputEventEncoder.ts";
 import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 
 /** Paint-only focus/caret geometry; browser focus stays with the semantic adapter. */
@@ -7,6 +8,41 @@ export class CanvasFocusIndicator {
   private readonly ring = document.createElement("div");
   private readonly caret = document.createElement("div");
   private hasFocus = false;
+  private touch = false;
+  private handles: {
+    label: HTMLSpanElement;
+    position: CellLocation;
+    center: CellLocation;
+  }[] = [];
+
+  setTouchInput(active: boolean): void {
+    if (this.touch === active) return;
+    this.touch = active;
+    this.refresh();
+  }
+
+  /** Map a press within a 44px touch target back to its exact insertion
+   * point. Retain the same finger offset for the full pointer capture. */
+  touchHandleOffset(
+    location: CellLocation,
+    cellWidth: number,
+    cellHeight: number,
+  ): CellLocation | undefined {
+    if (!this.touch || this.element.hidden) return;
+    let closest = 22;
+    let result: CellLocation | undefined;
+    for (const { position, center } of this.handles) {
+      const distance = Math.hypot(
+        (center.x - location.x) * cellWidth,
+        (center.y - location.y) * cellHeight,
+      );
+      if (distance < closest) {
+        closest = distance;
+        result = { x: position.x - location.x, y: position.y - location.y };
+      }
+    }
+    return result;
+  }
   private presentation?: {
     frame: HostWireFrame | undefined;
     metrics: SurfaceMetrics;
@@ -80,6 +116,8 @@ export class CanvasFocusIndicator {
         !node.hidden && (activeID ? node.id === activeID : node.isFocused),
     );
     this.hasFocus = focused !== undefined;
+    for (const handle of this.handles) handle.label.remove();
+    this.handles.length = 0;
     this.element.style.left = `${offsetX}px`;
     this.element.style.top = `${offsetY}px`;
     this.element.style.width = `${metrics.columns * metrics.cellWidth}px`;
@@ -106,6 +144,64 @@ export class CanvasFocusIndicator {
         boxShadow: `inset 0 0 0 4px ${companionColor}`,
         forcedColorAdjust: "none",
       });
+      const editing = frame?.editingInputV2;
+      const selection = focused.textSelection;
+      if (
+        this.touch &&
+        editing &&
+        !editing.panelActive &&
+        editing.editor !== "secureField" &&
+        editing.target === focused.actionTarget &&
+        selection &&
+        selection[0] !== selection[1]
+      ) {
+        const backward = selection[1] < selection[0];
+        for (const [bounds, above] of [
+          [editing.anchorBounds, !backward],
+          [editing.caret, backward],
+        ] as const) {
+          if (!bounds) continue;
+          const [x, y] = bounds;
+          const ball = document.createElement("span");
+          const px = Math.max(
+            7,
+            Math.min(
+              metrics.columns * metrics.cellWidth - 7,
+              x * metrics.cellWidth,
+            ),
+          );
+          const py = Math.max(
+            7,
+            Math.min(
+              metrics.rows * metrics.cellHeight - 7,
+              above
+                ? y * metrics.cellHeight - 4
+                : (y + 1) * metrics.cellHeight + 4,
+            ),
+          );
+          ball.className = "webhost-scene__selection-handle";
+          Object.assign(ball.style, {
+            position: "absolute",
+            pointerEvents: "none",
+            boxSizing: "border-box",
+            left: `${px - 7}px`,
+            top: `${py - 7}px`,
+            width: "14px",
+            height: "14px",
+            background: forced ? "Highlight" : "#2078e6",
+            border: `2px solid ${color}`,
+            borderRadius: "50%",
+            boxShadow: `0 0 0 1px ${companionColor}`,
+            forcedColorAdjust: "none",
+          });
+          this.element.appendChild(ball);
+          this.handles.push({
+            label: ball,
+            center: { x: px / metrics.cellWidth, y: py / metrics.cellHeight },
+            position: { x: x + 0.01, y: y + 0.5 },
+          });
+        }
+      }
       const anchor = focused.cursorAnchor;
       this.caret.hidden =
         !anchor ||

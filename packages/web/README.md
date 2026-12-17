@@ -171,26 +171,50 @@ fit the grid.
 
 Ctrl/Command+wheel (including a trackpad pinch, which
 browsers deliver as Ctrl+wheel) is left for browser zoom in every wheel mode.
-Other recognized characters, Enter, Space, arrows, Backspace, Escape, Home and
-End enter Swift input.
-Within the semantic control list, Tab and Shift+Tab move browser focus immediately
-and send the shared typed focus action. Disabled controls are skipped; the first
-and last controls retain native browser exits. This also covers Safari's default
-policy of excluding non-text controls from its ordinary tab sequence. Without
-interactive semantic controls, Tab enters Swift input.
-Native semantic editing proxies own editing and clipboard events and send
-typed edits with directed UTF-16 selection when the producer advertises `editText`
-and `selectText`; older producers receive the existing value changes. Selection-only
-review sends the expected text and does not write the application binding. Incoming
-frames preserve local composition, pending edits and unchanged native values, so
-acknowledgements retain the browser undo history. Composition sends the final
-committed value and caret once; this does not add shared Swift pre-edit/IME support.
-Candidate navigation and confirmation stay in the native editor, including Safari's
-confirming Enter after composition ends. A subsequent ordinary Enter still reaches
-Swift from single-line fields. Secure proxy values are cleared
-on blur, replacement, removal and disposal and never copied into attributes.
-Nonsecure `textSelection: [anchor, head]` snapshots update native selection in
-either direction. Secure fields omit that state. Ordinary prose, headings and
+The page advertises `editingInputV2` on each socket connection or at WASI
+startup. Its convention is `apple` on Apple clients, `desktop` on recognized
+desktop and Android clients, and `unknownBrowser` elsewhere. An older server
+can ignore the declaration. Before a surface acknowledges it, the page sends
+representable legacy input and leaves Command combinations to the browser.
+
+With an acknowledgement, only cancelable shortcuts in the focused control's
+capture list override browser defaults. Navigation, window and system shortcuts
+retain priority. Key records keep Command distinct from Control and preserve
+repeat, layout alternatives and lock state. Native text elements handle Option
+text, AltGraph, dead keys and IME composition. Candidate navigation and
+confirmation stay with the input method. One final composition goes to Swift.
+
+Tab and Shift+Tab traverse semantic controls immediately unless a focused
+editor explicitly captures the chord. Disabled controls are skipped. At the
+ends of the control list, focus can leave the scene. The visible Edit button
+opens the focused editor's shared command list. Individual commands remain
+available to assistive technology without adding a Tab stop for every action.
+In a selectable-only document the active Find panel still accepts a software
+keyboard and IME. Its filter leaves the document and its read-only semantics
+intact. A touch selection shows a handle at each visible endpoint, including a
+backward selection. An external plain-text drop uses the hit cell of an
+editable, nonsecure input.
+
+Native edits use replacement ranges and directed selection in UTF-16 units.
+Undo and redo use Swift history. A browser keeps one request outstanding and
+queues later edits in order. An unexpected reply, external text change or
+focus change invalidates dependent edits and restores the authoritative
+value. A reconnect clears the entire queue. Secure fields publish no value
+or selection and never issue copy or cut requests. Native password proxies
+clear committed input and clear again on blur, replacement and disposal.
+
+Clipboard requests run on the originating browser. Browser permission,
+activation policy and secure context requirements still apply. A trusted paste
+shortcut can supply text through its native paste event. Only the matching
+acknowledged command can receive that text. A denied or timed-out operation
+is reported to Swift and does not automatically retry.
+Hiding the scene or page expires an outstanding clipboard operation. A late
+completion cannot submit text to the next document or connection.
+Cut removes the selection only after a matching confirmed write. Literal
+native paste and drop bypass key parsing. A replacement or clipboard payload
+can contain up to 1 MiB of UTF-8, subject to the wire and transport limits.
+
+Ordinary prose, headings and
 authored paragraphs contain real text nodes; unchanged frames preserve those
 nodes and native text selections. Inline link segments retain authored order
 without duplicating a parent label. Actual screen-reader text-unit navigation

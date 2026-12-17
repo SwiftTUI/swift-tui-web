@@ -20,6 +20,7 @@ declare global {
         announcements?: HostWireAccessibilityAnnouncement[],
         focusRequest?: HostWireAccessibilityFocusRequest,
         epoch?: number,
+        editingInputV2?: import("../dist/index.js").HostWireFrame["editingInputV2"],
       ): void;
     };
   }

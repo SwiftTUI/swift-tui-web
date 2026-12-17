@@ -1,4 +1,11 @@
 import {
+  type BrowserKey,
+  type EditingCapture,
+  type EditingConvention,
+  type EditingKey,
+  isEditingCharacter,
+} from "./EditingWire.ts";
+import {
   encodeKeyInputMessage,
   encodeMouseInputMessage,
   encodePasteInputMessage,
@@ -68,6 +75,8 @@ const noWheelTravel: WheelTravel = { travel: 0, unitsPerCell: 1 };
  * free of layout concerns.
  */
 export class InputEventEncoder {
+  /** Resets until the first acknowledged surface of each connection. */
+  editingInputV2 = false;
   private wheelCarryX = noWheelTravel;
   private wheelCarryY = noWheelTravel;
 
@@ -77,6 +86,7 @@ export class InputEventEncoder {
    * Returning `undefined` lets the host leave the event unhandled.
    */
   encodeKey(event: KeyboardEvent): Uint8Array | undefined {
+    if (event.metaKey || nativeCompositionKey(event)) return undefined;
     const key = keyInputFromKeyboardEvent(event);
     if (!key) {
       return undefined;
@@ -89,6 +99,15 @@ export class InputEventEncoder {
 
   encodePaste(text: string): Uint8Array {
     return encodePasteInputMessage(text);
+  }
+
+  private pointerSample(event: PointerEvent) {
+    if (!this.editingInputV2) return;
+    return {
+      id: Math.max(0, event.pointerId ?? 0),
+      count: Math.min(255, Math.max(0, event.detail || 0)),
+      touch: event.pointerType === "touch",
+    };
   }
 
   encodePointerDown(
@@ -104,6 +123,7 @@ export class InputEventEncoder {
         x: location.x,
         y: location.y,
         button,
+        pointer: this.pointerSample(event),
         modifiers: modifierMask(event),
       },
       geometryRevision,
@@ -124,6 +144,7 @@ export class InputEventEncoder {
         x: location.x,
         y: location.y,
         button,
+        pointer: this.pointerSample(event),
         modifiers: modifierMask(event),
       },
       geometryRevision,
@@ -135,9 +156,17 @@ export class InputEventEncoder {
     location: CellLocation,
     geometryRevision?: number,
     viewportRevision?: number,
+    pointerID = 0,
   ): Uint8Array {
     return encodeMouseInputMessage(
-      { kind: "cancelled", x: location.x, y: location.y },
+      {
+        kind: "cancelled",
+        x: location.x,
+        y: location.y,
+        pointer: this.editingInputV2
+          ? { id: Math.max(0, pointerID), count: 0, touch: false }
+          : undefined,
+      },
       geometryRevision,
       viewportRevision,
     );
@@ -156,6 +185,7 @@ export class InputEventEncoder {
         x: location.x,
         y: location.y,
         button,
+        pointer: this.pointerSample(event),
         modifiers: modifierMask(event),
       },
       geometryRevision,
@@ -204,6 +234,9 @@ export class InputEventEncoder {
         y: location.y,
         deltaX,
         deltaY,
+        pointer: this.editingInputV2
+          ? { id: 0, count: 0, touch: false }
+          : undefined,
         modifiers: modifierMask(event),
       },
       geometryRevision,
@@ -255,17 +288,149 @@ function keyInputFromKeyboardEvent(
       return { key: "home" };
     case "End":
       return { key: "end" };
+    case "Delete":
+      return { key: "delete" };
+    case "Insert":
+      return { key: "insert" };
+    case "PageUp":
+      return { key: "pageUp" };
+    case "PageDown":
+      return { key: "pageDown" };
     default: {
-      const characters = Array.from(event.key);
-      if (characters.length !== 1) {
-        return undefined;
-      }
-      return {
-        key: "character",
-        character: characters[0],
-      };
+      if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(event.key))
+        return { key: event.key.toLowerCase() as EditingKey };
+      if (!isEditingCharacter(event.key)) return undefined;
+      return { key: "character", character: event.key };
     }
   }
+}
+
+export function nativeCompositionKey(event: KeyboardEvent): boolean {
+  return (
+    event.isComposing ||
+    (event.key === "Enter" && event.keyCode === 229) ||
+    event.key === "Dead" ||
+    event.key === "Process" ||
+    (event.getModifierState?.("AltGraph") && isEditingCharacter(event.key))
+  );
+}
+
+/** The logical character belongs to the active keyboard layout. Only include
+ * a physical letter as an alternative for a modified shortcut. */
+export function browserKey(
+  event: KeyboardEvent,
+  convention: EditingConvention,
+): BrowserKey | undefined {
+  if (
+    event.defaultPrevented ||
+    event.cancelable === false ||
+    nativeCompositionKey(event)
+  )
+    return;
+  const key = keyInputFromKeyboardEvent(event);
+  if (!key || reservedBrowserKey(event, convention)) return;
+  if (
+    convention === "apple" &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    (key.key === "character" || key.key === "space")
+  )
+    return;
+  const modifiers = modifierMask(event);
+  const alternate =
+    key.key === "character" && modifiers > 1 && /^Key[A-Z]$/.test(event.code)
+      ? event.code.slice(3).toLowerCase()
+      : undefined;
+  return {
+    ...key,
+    modifiers,
+    phase: event.repeat ? "repeat" : "press",
+    ...(alternate && alternate !== key.character ? { alternate } : {}),
+    ...(event.getModifierState?.("CapsLock") ? { capsLock: true } : {}),
+    ...(event.getModifierState?.("NumLock") ? { numLock: true } : {}),
+  };
+}
+
+export function capturesKey(
+  capture: EditingCapture[],
+  key: BrowserKey,
+): boolean {
+  const character = key.character;
+  const primary =
+    character && key.modifiers > 1 && /^[A-Z]$/.test(character)
+      ? character.toLowerCase()
+      : character;
+  return capture.some(
+    (binding) =>
+      binding.modifiers === key.modifiers &&
+      binding.key === key.key &&
+      (binding.character === primary ||
+        (key.alternate !== undefined && binding.character === key.alternate)),
+  );
+}
+
+/** Never claim window, navigation, tab, developer tools and system chords,
+ * even when an application registered the same combination. */
+function reservedBrowserKey(
+  event: KeyboardEvent,
+  convention: EditingConvention,
+): boolean {
+  const logical = event.key.toLowerCase();
+  // A shortcut reported in a non-Latin layout can match the physical
+  // alternative. Apply browser reservations before that fallback, too.
+  const key =
+    (logical.codePointAt(0) ?? 0) > 127 && /^Key[A-Z]$/.test(event.code)
+      ? event.code.slice(3).toLowerCase()
+      : logical;
+  if (["f5", "f6", "f11", "f12"].includes(key)) return true;
+  if (
+    event.altKey &&
+    (["f4", "tab", "escape"].includes(key) ||
+      (convention !== "apple" && ["arrowleft", "arrowright"].includes(key)))
+  )
+    return true;
+  if (event.ctrlKey && ["tab", "pageup", "pagedown", "escape"].includes(key))
+    return true;
+  if (event.ctrlKey && event.altKey && key === "delete") return true;
+  if (
+    event.metaKey &&
+    (["m", "escape", "`", "~"].includes(key) || (event.ctrlKey && key === "f"))
+  )
+    return true;
+  if (!event.metaKey && !(event.ctrlKey && convention !== "apple"))
+    return false;
+  return (
+    [
+      "tab",
+      " ",
+      "q",
+      "w",
+      "t",
+      "n",
+      "r",
+      "l",
+      "h",
+      "j",
+      "d",
+      "u",
+      "o",
+      "p",
+      "[",
+      "]",
+      "{",
+      "}",
+      "=",
+      "+",
+      "-",
+      "_",
+      ",",
+      ".",
+    ].includes(key) ||
+    /^[0-9]$/.test(key) ||
+    (event.shiftKey && ["i", "c", "b"].includes(key)) ||
+    (event.altKey && ["i", "j", "c"].includes(key))
+  );
 }
 
 function pointerButton(button: number): PointerButton {
@@ -289,6 +454,9 @@ function modifierMask(event: MouseEvent | KeyboardEvent): number {
   }
   if (event.ctrlKey) {
     mask |= 4;
+  }
+  if (event.metaKey) {
+    mask |= 8;
   }
   return mask;
 }

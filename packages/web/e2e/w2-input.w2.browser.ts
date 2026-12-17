@@ -165,19 +165,11 @@ test("a committed surrogate pair survives percent-encoding intact (w2s012)", asy
   expect(edits[0]).toContain("%F0%9F%99%82");
 });
 
-// Probe (not a filed finding): the shipped AccessibilityEditing suite asserts
-// that a composition retired by an actionTarget change makes no edit, but that
-// scenario carries prior committed value/selection state this generic harness
-// does not reproduce. Here, with the node id unchanged, the element is reused,
-// the pre-edit survives the mid-composition frame (composing guard) and
-// compositionend commits one editText to the new target. This journey records
-// that observed behavior; reconciling it against the shipped suite is left to
-// the next pass.
-test("a mid-composition actionTarget change commits one editText to the new target (w2s014 probe)", async ({
+test("a painted target replacement retires the previous composition (w2s014)", async ({
   page,
 }) => {
   await editorInput(page);
-  const result = await page.evaluate((node) => {
+  const result = await page.evaluate(async (node) => {
     const id = (window as unknown as { __w2id: number }).__w2id;
     const input = document.querySelector<HTMLTextAreaElement>(
       '[data-accessibility-id="editor"]',
@@ -190,6 +182,9 @@ test("a mid-composition actionTarget change commits one editText to the new targ
     window.__w2.presentAccessibility(id, [
       { ...node, actionTarget: "editor:2" },
     ]);
+    // The fixture schedules presentation. Wait for the replacement to
+    // become current before dispatching the stale composition events.
+    await window.__w2.settle();
     const before = window.__w2
       .inputs(id)
       .filter((r) => r.includes(":editText:")).length;
@@ -202,8 +197,8 @@ test("a mid-composition actionTarget change commits one editText to the new targ
       .filter((r) => r.includes(":editText:")).length;
     return { before, after, value: input.value };
   }, editor);
-  expect(result.after).toBe(result.before + 1);
-  expect(result.value).toBe("stale");
+  expect(result.after).toBe(result.before);
+  expect(result.value).toBe("");
 });
 
 test("a precomposed single-scalar key is delivered as a character (w2s016)", async ({
@@ -226,49 +221,32 @@ test("a precomposed single-scalar key is delivered as a character (w2s016)", asy
   expect(records[0]).toContain("c3%a9".toUpperCase());
 });
 
-// Probe: InputEventEncoder.encodeKey forwards only a key whose event.key is a
-// single Unicode scalar; the wire key:character payload itself carries one
-// scalar (HostWireInputParser takes decoded.first), so dropping a multi-scalar
-// grapheme keydown matches the wire shape rather than a clear contract breach.
-// A real keyboard rarely fires keydown with such a key. Recorded as a probe.
-test("a multi-code-point grapheme key is dropped at the encoder (w2s015 probe)", async ({
-  page,
-}) => {
-  const count = await page.evaluate(async () => {
-    const id = await window.__w2.create();
-    window.__w2.present(id, {
-      width: 4,
-      height: 1,
-      styles: [null],
-      rows: [[[0, "....", 4, 0]]],
-    });
-    await window.__w2.settle();
-    window.__w2.dispatchKey(id, { key: "\u{1F469}‍\u{1F4BB}" }); // ZWJ emoji, 3 scalars
-    return window.__w2.inputs(id).filter((r) => r.startsWith("\u001ekey:"))
-      .length;
+for (const [id, value] of [
+  ["w2s015", "👩‍💻"],
+  ["w2s017", "e\u0301"],
+] as const) {
+  test(`a multi-scalar grapheme survives the character record (${id})`, async ({
+    page,
+  }) => {
+    const records = await page.evaluate(async (character) => {
+      const id = await window.__w2.create();
+      window.__w2.present(id, {
+        width: 4,
+        height: 1,
+        styles: [null],
+        rows: [[[0, "....", 4, 0]]],
+      });
+      await window.__w2.settle();
+      window.__w2.dispatchKey(id, { key: character });
+      return window.__w2
+        .inputs(id)
+        .filter((record) => record.startsWith("\u001ekey:"));
+    }, value);
+    expect(records).toEqual([
+      `\u001ekey:character:${encodeURIComponent(value)}:0`,
+    ]);
   });
-  expect(count).toBe(0);
-});
-
-// Probe (see w2s015): a decomposed grapheme (NFD) keydown is likewise dropped.
-test("a decomposed-grapheme key is dropped at the encoder (w2s017 probe)", async ({
-  page,
-}) => {
-  const count = await page.evaluate(async () => {
-    const id = await window.__w2.create();
-    window.__w2.present(id, {
-      width: 4,
-      height: 1,
-      styles: [null],
-      rows: [[[0, "....", 4, 0]]],
-    });
-    await window.__w2.settle();
-    window.__w2.dispatchKey(id, { key: "é" }); // "e" + combining acute, 2 scalars
-    return window.__w2.inputs(id).filter((r) => r.startsWith("\u001ekey:"))
-      .length;
-  });
-  expect(count).toBe(0);
-});
+}
 
 test("a paste of multi-line Unicode text is delivered percent-encoded and unsplit (w2s018)", async ({
   page,

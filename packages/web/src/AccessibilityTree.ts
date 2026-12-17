@@ -3,12 +3,15 @@ import {
   presentSelection,
   selectionFocusElement,
 } from "./AccessibilitySelection.ts";
+import type { BrowserEditingSession } from "./BrowserEditingSession.ts";
+import { documentMirror, nativeMirror } from "./BrowserTextMirror.ts";
 import type {
   HostWireAccessibilityAction,
   HostWireAccessibilityActionResponse,
   HostWireAccessibilityAnnouncement,
   HostWireAccessibilityFocusRequest,
   HostWireAccessibilityNode,
+  HostWireRect,
 } from "./HostWireTransport.ts";
 import {
   normalizeLiveRegion,
@@ -87,12 +90,18 @@ export class AccessibilityTreeMounter {
   private pendingMenu?: { trigger: string; last: boolean };
   private pendingMenuReturn?: string;
   private appliedAssistiveFocusGeneration = -1n;
+  private preedit?: HTMLSpanElement;
+  private metrics?: AccessibilityTreeMetrics;
   private readonly composing = new WeakSet<HTMLElement>();
   private readonly textSelections = new WeakMap<
     HTMLElement,
     { text: string; anchor: number; head: number }
   >();
   private readonly compositionCommits = new WeakMap<HTMLElement, string>();
+  private readonly nativeEchoes = new WeakMap<
+    HTMLElement,
+    { inputType?: string; compositionText?: string }
+  >();
 
   get hasInteractiveControls(): boolean {
     return [...this.modelsById.values()].some((node) => this.isTabStop(node));
@@ -185,6 +194,7 @@ export class AccessibilityTreeMounter {
       requestID: string,
     ) => void,
     private readonly openLink?: (url: string) => void,
+    private readonly editing?: BrowserEditingSession,
   ) {
     this.navigationElement = document.createElement("details");
     this.navigationElement.hidden = true;
@@ -261,6 +271,7 @@ export class AccessibilityTreeMounter {
   ): void {
     if (this.hasPresentedSession && this.presentedEpoch !== options.epoch)
       this.resetSession();
+    this.metrics = metrics;
     this.presentedEpoch = options.epoch;
     this.hasPresentedSession = true;
     this.presenting = true;
@@ -323,6 +334,10 @@ export class AccessibilityTreeMounter {
       const reusable =
         existing?.tagName.toLowerCase() === tag &&
         previousModel?.actionTarget === node.actionTarget &&
+        // Never turn a live password input into a cleartext element, even
+        // when a host reuses the same semantic identifier and action target.
+        (previousModel?.role === "secureField") ===
+          (node.role === "secureField") &&
         previousModel?.selection?.pattern === node.selection?.pattern;
       const element = reusable ? existing : this.createElement(node, tag);
       if (!reusable) {
@@ -527,7 +542,33 @@ export class AccessibilityTreeMounter {
     }
   }
 
+  textInputAt(x: number, y: number): HostWireAccessibilityNode | undefined {
+    return [...this.modelsById.values()].reverse().find((node) => {
+      if (
+        !node.actionTarget ||
+        node.hidden ||
+        node.isEnabled === false ||
+        !["textField", "textEditor", "secureField"].includes(node.role)
+      )
+        return false;
+      const [left, top, width, height] = node.rect;
+      return x >= left && x < left + width && y >= top && y < top + height;
+    });
+  }
+
+  focusTextInput(node: HostWireAccessibilityNode): void {
+    this.nodesById.get(node.id)?.focus({ preventScroll: true });
+  }
+
+  focusEditor(): void {
+    const node = [...this.modelsById.values()].find((item) =>
+      this.editing?.matches(item.actionTarget),
+    );
+    if (node) this.nodesById.get(node.id)?.focus({ preventScroll: true });
+  }
+
   resetSession(): void {
+    this.dismissPreedit();
     this.presentedEpoch = undefined;
     this.hasPresentedSession = false;
     this.requests.reset();
@@ -616,7 +657,8 @@ export class AccessibilityTreeMounter {
     if (element.tagName === "INPUT" || element.tagName === "TEXTAREA")
       (element as HTMLInputElement).value = "";
     this.compositionCommits.delete(element);
-    this.composing.delete(element);
+    this.nativeEchoes.delete(element);
+    if (this.composing.delete(element)) this.dismissPreedit();
     this.textSelections.delete(element);
   }
 
@@ -660,6 +702,14 @@ export class AccessibilityTreeMounter {
     }
     group.setAttribute("aria-label", `${node.label ?? "Control"} actions`);
     group.style.cssText = owner.style.cssText;
+    // The editor exposes its command menu through the keyboard and the
+    // visible Edit button. Keep individual actions available to assistive
+    // navigation without inserting dozens of Tab stops between text fields.
+    const editingActions =
+      this.editing?.negotiated &&
+      (node.role === "textEditor" ||
+        node.role === "textField" ||
+        node.role === "secureField");
     const previous = new Map(
       Array.from(group.children, (child) => [
         child.textContent,
@@ -672,16 +722,18 @@ export class AccessibilityTreeMounter {
         button = document.createElement("button");
         button.type = "button";
         button.textContent = name;
-        button.addEventListener("click", () => {
+        button.addEventListener("click", (event) => {
           const current = this.modelsById.get(node.id);
           if (
             this.actionGroupsById.get(node.id) !== group ||
             !current?.actionTarget ||
             current.isEnabled === false ||
-            current.properties?.readOnly === true ||
+            this.blocksCustomAction(current) ||
             !current.customActions?.includes(name)
           )
             return;
+          if (this.editing?.matches(current.actionTarget))
+            this.editing.clipboard.beginAction(event);
           this.sendAction?.(
             current.actionTarget,
             { action: "custom", name },
@@ -691,13 +743,25 @@ export class AccessibilityTreeMounter {
       }
       previous.delete(name);
       button.disabled =
-        node.isEnabled === false || node.properties?.readOnly === true;
-      button.tabIndex = button.disabled ? -1 : 0;
+        node.isEnabled === false || this.blocksCustomAction(node);
+      button.tabIndex = button.disabled || editingActions ? -1 : 0;
       if (group.children[index] !== button)
         group.insertBefore(button, group.children[index] ?? null);
     }
     for (const button of previous.values()) button.remove();
     return group;
+  }
+
+  private blocksCustomAction(node: HostWireAccessibilityNode): boolean {
+    if (node.properties?.readOnly !== true) return false;
+    // A selectable-only editor advertises its review operations. The runtime
+    // verifies each name against that restricted command set at dispatch.
+    return !(
+      this.editing?.negotiated &&
+      (node.role === "textEditor" || node.role === "textField") &&
+      node.actions?.includes("selectText") &&
+      !node.actions.includes("editText")
+    );
   }
 
   /**
@@ -756,6 +820,7 @@ export class AccessibilityTreeMounter {
       !acceptsAction(model, request.action)
     )
       return;
+    if (request.action === "focus") this.editing?.expectFocus(model);
     const requestID = this.requests.issue(model.actionTarget);
     this.trackReply(control, request.action, requestID);
     this.sendAction?.(model.actionTarget, request, String(requestID));
@@ -902,7 +967,40 @@ export class AccessibilityTreeMounter {
       event.stopPropagation();
       return;
     }
-    if (!model || event.key === "Tab") return;
+    if (!model) return;
+    // A native selectionchange may be deferred until after the next key.
+    // Snapshot it first so a rapid select-all and cut/copy/paste use the
+    // range the user is seeing, including a backward selection.
+    if (this.editing?.editor && this.editing.matches(model.actionTarget))
+      this.reportNativeSelection(control);
+    this.nativeEchoes.delete(control.element);
+    if (this.editing?.key(event, model.actionTarget)) {
+      this.suppressNativeEcho(control.element);
+      return;
+    }
+    // The browser owns unclaimed modified commands. In particular, a
+    // Command+Return must never activate a control as an ordinary Return.
+    if (
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.defaultPrevented ||
+      event.cancelable === false
+    ) {
+      event.stopPropagation();
+      return;
+    }
+    if (event.key === "Tab") return;
+    if (
+      event.shiftKey ||
+      (this.editing?.negotiated &&
+        (model.role === "textEditor" ||
+          model.role === "textField" ||
+          model.role === "secureField"))
+    ) {
+      event.stopPropagation();
+      return;
+    }
     const menu = this.enclosingMenu(model);
     if (this.closeMenuOnKey(menu, event)) return;
     // An Escape that closes no menu stays with the scene's keyboard route.
@@ -928,7 +1026,9 @@ export class AccessibilityTreeMounter {
     return (
       this.composing.has(element) ||
       event.isComposing ||
-      (event.key === "Enter" && event.keyCode === 229)
+      event.keyCode === 229 ||
+      event.key === "Dead" ||
+      event.key === "Process"
     );
   }
 
@@ -1123,6 +1223,41 @@ export class AccessibilityTreeMounter {
   }
 
   /**
+   * Canceling a captured key normally suppresses all browser editing events.
+   * Some input services still send beforeinput or input in the same task.
+   * A fresh key or a new composition always starts a new gesture.
+   */
+  private suppressNativeEcho(
+    element: HTMLElement,
+    inputType?: string,
+    compositionText?: string,
+  ): void {
+    const token = { inputType, compositionText };
+    this.nativeEchoes.set(element, token);
+    setTimeout(() => {
+      if (this.nativeEchoes.get(element) === token)
+        this.nativeEchoes.delete(element);
+    }, 0);
+  }
+
+  private isNativeEcho(
+    element: HTMLElement,
+    { inputType, data }: InputEvent,
+  ): boolean {
+    const echo = this.nativeEchoes.get(element);
+    if (!echo) return false;
+    return (
+      !echo.inputType ||
+      echo.inputType === inputType ||
+      (echo.inputType === "insertCompositionText" &&
+        (inputType === "insertFromComposition" ||
+          (inputType === "insertText" &&
+            (this.editing?.editor === "secureField" ||
+              (!!data && data === echo.compositionText)))))
+    );
+  }
+
+  /**
    * Installed on every element that is not a plain `div`. An input or text
    * area edits locally and reports each committed value and caret move. While
    * an input method composes, nothing is reported; the composition commits
@@ -1131,42 +1266,245 @@ export class AccessibilityTreeMounter {
   private listenForNativeEditing(control: ActionableControl): void {
     const { element } = control;
     const input = element as HTMLInputElement;
+    const editing = this.editing;
+    let compositionEpoch: number | undefined;
+    let previousValue = "";
     element.addEventListener("blur", () => {
       this.composing.delete(element);
+      this.nativeEchoes.delete(element);
+      this.dismissPreedit();
+      previousValue = "";
       this.textSelections.delete(element);
       this.compositionCommits.delete(element);
       if (this.currentModel(control)?.role === "secureField") input.value = "";
     });
-    element.addEventListener("paste", (event) => event.stopPropagation());
+    element.addEventListener("beforeinput", (event) => {
+      const model = this.currentModel(control);
+      if (
+        !editing?.negotiated ||
+        !model?.actionTarget ||
+        this.composing.has(element)
+      )
+        return;
+      const before = event as InputEvent;
+      if (
+        this.isNativeEcho(element, before) ||
+        editing.beforeInput(model.actionTarget, before)
+      ) {
+        if (before.cancelable) before.preventDefault();
+        before.stopPropagation();
+        this.suppressNativeEcho(element, before.inputType);
+      }
+    });
+    for (const operation of ["copy", "cut", "paste"] as const) {
+      element.addEventListener(operation, (event) => {
+        event.stopPropagation();
+        const model = this.currentModel(control);
+        if (
+          !editing?.negotiated ||
+          !model?.actionTarget ||
+          !editing.matches(model.actionTarget) ||
+          !editing.editor ||
+          !event.cancelable
+        )
+          return;
+        event.preventDefault();
+        this.reportNativeSelection(control);
+        if (
+          (operation === "paste"
+            ? editing.clipboard.capturePaste(event)
+            : editing.clipboard.consumedEvent(operation)) ||
+          this.composing.has(element)
+        )
+          return;
+        if (operation === "paste") {
+          const text = event.clipboardData?.getData("text/plain");
+          if (!text) return;
+          if (editing.panelActive) editing.panelText(model.actionTarget, text);
+          else editing.insert(model.actionTarget, text, "paste");
+          this.suppressNativeEcho(element, "insertFromPaste");
+        } else if (model.role !== "secureField" && !editing.panelActive) {
+          editing.command(operation, model.actionTarget);
+          if (operation === "cut")
+            this.suppressNativeEcho(element, "deleteByCut");
+        }
+      });
+    }
+    element.addEventListener("contextmenu", (event) => {
+      const model = this.currentModel(control);
+      if (
+        event.cancelable &&
+        model?.actionTarget &&
+        model.role !== "secureField" &&
+        editing?.command("menu", model.actionTarget)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    });
     element.addEventListener("selectionchange", () =>
       this.reportNativeSelection(control),
     );
     element.addEventListener("compositionstart", () => {
       this.composing.add(element);
+      this.nativeEchoes.delete(element);
       this.compositionCommits.delete(element);
+      compositionEpoch = editing?.compositionEpoch;
+      previousValue =
+        this.currentModel(control)?.role === "secureField" ? "" : input.value;
     });
-    element.addEventListener("compositionend", () => {
+    element.addEventListener("compositionupdate", (event) => {
+      const model = this.currentModel(control);
+      if (
+        this.composing.has(element) &&
+        model?.role !== "secureField" &&
+        editing?.matches(model?.actionTarget) &&
+        editing.caret
+      ) {
+        this.showPreedit((event as CompositionEvent).data, editing.caret);
+      }
+    });
+    element.addEventListener("compositionend", (event) => {
       if (!this.composing.delete(element)) return;
-      if (!this.currentModel(control)) return;
-      this.commitNativeValue(control);
-      this.compositionCommits.set(element, input.value);
+      this.dismissPreedit();
+      const model = this.currentModel(control);
+      if (!model) return;
+      const text = (event as CompositionEvent).data;
+      if (
+        compositionEpoch !== editing?.compositionEpoch ||
+        (editing?.negotiated && !text)
+      ) {
+        // A new document or an outside edit superseded the native preedit.
+        this.restoreNative(control);
+      } else if (editing?.panelActive && model.actionTarget) {
+        editing.panelText(model.actionTarget, text);
+        this.restoreNative(control);
+      } else if (
+        text &&
+        input.value === previousValue &&
+        editing?.matches(model.actionTarget) &&
+        model.actionTarget
+      ) {
+        // Some engines apply the final value only after compositionend.
+        editing.insert(model.actionTarget, text, "commit");
+      } else {
+        this.commitNativeValue(control, "commit");
+      }
+      previousValue = "";
+      if (model.role !== "secureField")
+        this.compositionCommits.set(element, input.value);
+      this.suppressNativeEcho(
+        element,
+        "insertCompositionText",
+        model.role === "secureField" ? undefined : text,
+      );
     });
     element.addEventListener("input", (event) => {
-      if (this.composing.has(element) || (event as InputEvent).isComposing)
-        return;
-      // The input event that follows a composition repeats its commit.
+      const { inputType, isComposing } = event as InputEvent;
+      if (this.composing.has(element) || isComposing) return;
       const previous = this.compositionCommits.get(element);
       this.compositionCommits.delete(element);
-      if (previous !== undefined && previous === input.value) return;
-      this.commitNativeValue(control);
+      if (previous !== undefined && previous === input.value) {
+        this.nativeEchoes.delete(element);
+        return;
+      }
+      if (this.isNativeEcho(element, event as InputEvent)) {
+        this.nativeEchoes.delete(element);
+        if (editing?.negotiated) this.restoreNative(control);
+        return;
+      }
+      const model = this.currentModel(control);
+      if (
+        model?.actionTarget &&
+        editing?.panelInput(model.actionTarget, event as InputEvent)
+      ) {
+        this.restoreNative(control);
+        return;
+      }
+      if (
+        editing?.negotiated &&
+        (inputType === "historyUndo" || inputType === "historyRedo")
+      ) {
+        if (model?.actionTarget)
+          editing.command(
+            inputType === "historyUndo" ? "undo" : "redo",
+            model.actionTarget,
+          );
+        this.restoreNative(control);
+        return;
+      }
+      this.commitNativeValue(
+        control,
+        inputType === "insertText"
+          ? "insert"
+          : inputType === "insertFromPaste" || inputType === "insertFromDrop"
+            ? "paste"
+            : "commit",
+      );
     });
+  }
+
+  private restoreNative(control: ActionableControl): void {
+    const model = this.currentModel(control);
+    const input = control.element as HTMLInputElement;
+    const mirror =
+      this.editing?.projectedMirror(model?.actionTarget) ??
+      documentMirror(model);
+    if (!mirror) {
+      input.value = "";
+      return;
+    }
+    const native = nativeMirror(mirror);
+    input.value = native.text;
+    input.setSelectionRange(
+      Math.min(native.anchor, native.head),
+      Math.max(native.anchor, native.head),
+      native.head < native.anchor ? "backward" : "forward",
+    );
+    this.textSelections.set(control.element, native);
+  }
+
+  private showPreedit(text: string, [x, y]: HostWireRect): void {
+    if (!text || !this.metrics) {
+      this.dismissPreedit();
+      return;
+    }
+    const label = this.preedit ?? document.createElement("span");
+    if (!this.preedit) {
+      this.preedit = label;
+      label.setAttribute("aria-hidden", "true");
+      label.className = "webhost-scene__preedit";
+      this.element.parentElement?.append(label);
+    }
+    const { cellWidth, cellHeight } = this.metrics;
+    label.textContent = text;
+    Object.assign(label.style, {
+      position: "absolute",
+      zIndex: "4",
+      pointerEvents: "none",
+      left: `${(this.element.offsetLeft || 0) + x * cellWidth}px`,
+      top: `${(this.element.offsetTop || 0) + y * cellHeight}px`,
+      lineHeight: `${cellHeight}px`,
+      whiteSpace: "pre",
+      color: "CanvasText",
+      backgroundColor: "Canvas",
+      textDecoration: "underline",
+    });
+  }
+
+  private dismissPreedit(): void {
+    this.preedit?.remove();
+    this.preedit = undefined;
   }
 
   /**
    * Sends a native editor's value: a number for a slider or stepper, an edit
    * with its caret for a node that takes text edits, otherwise the whole text.
    */
-  private commitNativeValue(control: ActionableControl): void {
+  private commitNativeValue(
+    control: ActionableControl,
+    phase: "commit" | "paste" | "insert",
+  ): void {
     const model = this.currentModel(control);
     if (!model) return;
     const input = control.element as HTMLInputElement;
@@ -1178,6 +1516,17 @@ export class AccessibilityTreeMounter {
           action: "setValue",
           value: { type: "number", value: number },
         });
+    } else if (
+      this.editing?.negotiated &&
+      model.actionTarget &&
+      (model.role === "textEditor" ||
+        model.role === "textField" ||
+        model.role === "secureField")
+    ) {
+      const selection = nativeTextSelection(input);
+      this.editing.nativeEdit(model.actionTarget, selection, phase);
+      if (model.role === "secureField") input.value = "";
+      else this.textSelections.set(control.element, selection);
     } else if (model.actions?.includes("editText")) {
       const selection = nativeTextSelection(input);
       this.textSelections.set(control.element, selection);
@@ -1197,6 +1546,7 @@ export class AccessibilityTreeMounter {
     if (
       this.presenting ||
       this.composing.has(element) ||
+      this.editing?.panelActive ||
       document.activeElement !== element ||
       !model?.actions?.includes("selectText")
     )
@@ -1210,7 +1560,10 @@ export class AccessibilityTreeMounter {
     )
       return;
     this.textSelections.set(element, selection);
-    this.sendControlAction(control, { action: "selectText", ...selection });
+    if (this.editing?.negotiated && model.actionTarget)
+      this.editing.nativeEdit(model.actionTarget, selection, "selection");
+    else
+      this.sendControlAction(control, { action: "selectText", ...selection });
   }
 
   private applyNodeAttributes(
@@ -1447,7 +1800,12 @@ export class AccessibilityTreeMounter {
                 : "text";
       }
       input.disabled = node.isEnabled === false;
-      input.readOnly = properties?.readOnly === true;
+      // The focused panel needs a native IME even on a selectable-only
+      // document. Its events go exclusively to the panel and the document's
+      // aria-readonly state remains available to assistive clients.
+      input.readOnly =
+        properties?.readOnly === true &&
+        !(this.editing?.panelActive && this.editing.matches(node.actionTarget));
       input.required = properties?.required === true;
       setOrRemoveAttribute(
         element,
@@ -1464,10 +1822,18 @@ export class AccessibilityTreeMounter {
         "step",
         node.valueStep === undefined ? undefined : String(node.valueStep),
       );
-      const value = node.value ? String(node.value.value) : "";
+      const sourceMirror =
+        this.editing?.negotiated &&
+        (node.role === "textField" || node.role === "textEditor")
+          ? documentMirror(node)
+          : undefined;
+      const native = sourceMirror && nativeMirror(sourceMirror);
+      const value =
+        native?.text ?? (node.value ? String(node.value.value) : "");
       const pending = this.pendingValues.get(node.id);
       if (
         !this.composing.has(element) &&
+        !this.editing?.preservesNativeValue(node.actionTarget) &&
         (pending === undefined || !this.requests.has(pending))
       ) {
         this.pendingValues.delete(node.id);
@@ -1484,10 +1850,9 @@ export class AccessibilityTreeMounter {
           (range === undefined || !this.requests.has(range))
         ) {
           this.pendingTextRanges.delete(element);
-          const [anchor, head] = node.textSelection ?? [
-            previous.anchor,
-            previous.head,
-          ];
+          const [anchor, head] = native
+            ? [native.anchor, native.head]
+            : (node.textSelection ?? [previous.anchor, previous.head]);
           const boundedAnchor = Math.min(anchor, input.value.length);
           const boundedHead = Math.min(head, input.value.length);
           if (
@@ -1503,7 +1868,8 @@ export class AccessibilityTreeMounter {
               boundedHead < boundedAnchor ? "backward" : "forward",
             );
           }
-          this.textSelections.set(element, nativeTextSelection(input));
+          if (node.role !== "secureField")
+            this.textSelections.set(element, nativeTextSelection(input));
         }
       }
     }

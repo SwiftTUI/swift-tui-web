@@ -229,7 +229,7 @@ const api = {
                 // Input observations are diagnostics, not an editable-value log.
                 sentInputs.push(
                   text.replace(
-                    /(:(?:setValue|editText|selectText):text:)[^\n]*/g,
+                    /(:(?:setValue|editText|selectText):text:|(?:textEdit2|clipboardResult2|key2):)[^\n]*/g,
                     "$1<redacted>",
                   ),
                 );

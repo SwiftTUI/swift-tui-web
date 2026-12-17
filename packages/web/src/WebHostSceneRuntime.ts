@@ -1,4 +1,5 @@
 import { AccessibilityTreeMounter } from "./AccessibilityTree.ts";
+import { BrowserEditingSession } from "./BrowserEditingSession.ts";
 import { CanvasFocusIndicator } from "./CanvasFocusIndicator.ts";
 import {
   CanvasGeometryController,
@@ -259,6 +260,8 @@ export class WebHostSceneRuntime {
   private readonly painter: CanvasSurfacePainter;
   private readonly paintScheduler: SurfacePaintScheduler;
   private readonly inputEncoder = new InputEventEncoder();
+  private readonly editing: BrowserEditingSession;
+  private readonly editButton: HTMLButtonElement;
   private awaitingConnectionFrame = false;
   private currentStyle: ResolvedWebHostTerminalStyle;
   private canvas?: HTMLCanvasElement;
@@ -276,6 +279,7 @@ export class WebHostSceneRuntime {
     directions: NonNullable<ReturnType<typeof touchPanDirections>>;
     claimed?: boolean;
   };
+  private touchHandleShift?: CellLocation;
   private capturedPointerId?: number;
   private canceledPointerId?: number;
   private capturedPointerLocation?: { x: number; y: number };
@@ -347,6 +351,20 @@ export class WebHostSceneRuntime {
     this.onInput = (chunk) => {
       if (!this.awaitingConnectionFrame) options.onInput(chunk);
     };
+    this.editing = new BrowserEditingSession(
+      (chunk) => this.onInput(chunk),
+      (description) =>
+        this.notifyRuntimeIssue(
+          {
+            severity: "warning",
+            code: "browser.editing",
+            origin: "host",
+            message: description,
+            description,
+          },
+          true,
+        ),
+    );
     this.onFrameDiagnostic = options.onFrameDiagnostic;
     this.onSurfacePainted = options.onSurfacePainted;
     this.synchronizeAccessibilityFocus =
@@ -382,7 +400,15 @@ export class WebHostSceneRuntime {
     const header = document.createElement("div");
     this.chrome = document.createElement("div");
     this.chrome.className = "webhost-scene__chrome";
-    this.chrome.append(header);
+    this.editButton = document.createElement("button");
+    this.editButton.type = "button";
+    this.editButton.textContent = "Edit";
+    this.editButton.className = "webhost-scene__edit";
+    this.editButton.hidden = true;
+    this.editButton.addEventListener("click", () => {
+      if (this.editing.command("menu")) this.accessibilityTree?.focusEditor();
+    });
+    this.chrome.append(header, this.editButton);
     header.className = "webhost-scene__header";
     header.textContent = options.descriptor.title ?? options.descriptor.id;
 
@@ -414,6 +440,7 @@ export class WebHostSceneRuntime {
         );
       },
       this.onOpenHyperlink,
+      this.editing,
     );
     this.chrome.append(this.accessibilityTree.navigationElement);
     this.terminalMount.replaceChildren(
@@ -422,6 +449,7 @@ export class WebHostSceneRuntime {
       this.accessibilityTree.announcerElement,
     );
     this.focusOverlay = new CanvasFocusIndicator(this.terminalMount);
+    this.focusOverlay.setTouchInput(coarsePrimaryPointer());
     // Non-browser embedders without CSS measurement use the resize fallback.
     if (this.terminalMount.ownerDocument?.defaultView?.getComputedStyle) {
       this.geometry = new CanvasGeometryController(this.terminalMount);
@@ -433,6 +461,9 @@ export class WebHostSceneRuntime {
     this.bridge?.bindOutput({
       resetSurfaceSession: () => {
         this.debugBuild = undefined;
+        this.editing.reset();
+        this.inputEncoder.editingInputV2 = false;
+        this.editButton.hidden = true;
         this.accessibilityTree?.resetSession();
         this.awaitingConnectionFrame = true;
         this.currentFrame = undefined;
@@ -469,6 +500,7 @@ export class WebHostSceneRuntime {
     if (this.disposed) return;
     if (!visible) this.cancelGeometryPointer();
     this.isVisible = visible;
+    this.editing.setVisible(this.isVisible && this.documentVisible);
     this.applyVisibility();
     if (visible) {
       this.resizeToMount();
@@ -490,6 +522,7 @@ export class WebHostSceneRuntime {
     if (!visible) this.cancelGeometryPointer();
     const becameVisible = visible && !this.documentVisible;
     this.documentVisible = visible;
+    this.editing.setVisible(this.isVisible && this.documentVisible);
     this.updateRuntimeSuspension();
     // Browsers pause animation frames while the document is hidden, so frames
     // that arrived meanwhile are still waiting. Paint them fully and now rather
@@ -660,6 +693,7 @@ export class WebHostSceneRuntime {
     this.paintScheduler.dispose();
     this.painter.dispose();
     this.focusOverlay?.dispose();
+    this.editing.reset();
     this.accessibilityTree?.dispose();
     this.accessibilityTree = undefined;
     this.detachInputHandlers?.();
@@ -941,13 +975,21 @@ export class WebHostSceneRuntime {
   private installInputHandlers(): void {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
-        event.metaKey ||
+        this.awaitingConnectionFrame ||
+        event.defaultPrevented ||
+        event.cancelable === false ||
         event.isComposing ||
         // Safari's IME-confirming Enter can arrive after compositionend.
         (event.key === "Enter" && event.keyCode === 229)
       ) {
         return;
       }
+      if (this.editing.key(event, undefined, true)) return;
+      if (
+        event.metaKey ||
+        (event.key === "Tab" && (event.altKey || event.ctrlKey))
+      )
+        return;
       if (
         event.key === "Tab" &&
         this.accessibilityTree?.hasInteractiveControls
@@ -960,6 +1002,7 @@ export class WebHostSceneRuntime {
         }
         return;
       }
+      if (this.editing.negotiated) return;
       const message = this.inputEncoder.encodeKey(event);
       if (!message) {
         return;
@@ -970,15 +1013,67 @@ export class WebHostSceneRuntime {
     };
 
     const handlePaste = (event: ClipboardEvent) => {
+      if (this.editing.editor && this.editing.clipboard.capturePaste(event)) {
+        event.preventDefault();
+        return;
+      }
       const text = event.clipboardData?.getData("text/plain") ?? "";
       if (!text) {
         return;
       }
-      this.onInput(this.inputEncoder.encodePaste(text));
+      if (this.editing.editor) this.editing.paste(text);
+      else this.onInput(this.inputEncoder.encodePaste(text));
       event.preventDefault();
     };
 
+    const dropTarget = (event: DragEvent) => {
+      if (
+        !this.editing.negotiated ||
+        !event.dataTransfer?.types.includes("text/plain")
+      )
+        return;
+      const location = this.cellLocation(event);
+      if (!location) return;
+      const node = this.accessibilityTree?.textInputAt(location.x, location.y);
+      if (!node?.actionTarget) return;
+      // Own plain-text drops onto text controls, including refusals, so the
+      // browser cannot independently populate a secure or read-only proxy.
+      event.preventDefault();
+      if (
+        node.role === "secureField" ||
+        !node.actions?.includes("editText") ||
+        node.properties?.readOnly ||
+        this.editing.panelActive
+      ) {
+        event.dataTransfer.dropEffect = "none";
+        return;
+      }
+      event.dataTransfer.dropEffect = "copy";
+      return { node, location };
+    };
+    const handleDrop = (event: DragEvent) => {
+      const hit = dropTarget(event);
+      const text = event.dataTransfer?.getData("text/plain");
+      if (!hit?.node.actionTarget || !text) return;
+      this.accessibilityTree?.focusTextInput(hit.node);
+      this.editing.drop(
+        hit.node.actionTarget,
+        text,
+        hit.location.x,
+        hit.location.y,
+      );
+    };
+    const adjustTouchHandle = (location: CellLocation | undefined) => {
+      const shift = this.touchHandleShift;
+      if (!shift || !location) return location;
+      return { x: location.x + shift.x, y: location.y + shift.y };
+    };
+
     const handlePointerDown = (event: PointerEvent) => {
+      if (event.metaKey && !this.editing.negotiated) {
+        this.canceledPointerId = event.pointerId;
+        return;
+      }
       // A real press is better evidence than the media query: a hybrid device
       // reports its *primary* pointer there, but this is the pointer actually
       // being used. Refined before the press is forwarded so the app has the
@@ -990,12 +1085,24 @@ export class WebHostSceneRuntime {
         this.cancelGeometryPointer();
         return;
       }
-      const location = this.cellLocation(event);
-      const directions =
-        event.pointerType === "touch" && location
+      const raw = this.cellLocation(event);
+      if (!raw) return;
+      const touch = event.pointerType === "touch";
+      const metrics = this.pointerMetrics();
+      this.touchHandleShift = touch
+        ? this.focusOverlay?.touchHandleOffset(
+            raw,
+            metrics.cellWidth,
+            metrics.cellHeight,
+          )
+        : undefined;
+      this.focusOverlay?.setTouchInput(touch);
+      const location = adjustTouchHandle(raw) ?? raw;
+      const directions = this.touchHandleShift
+        ? { up: true, down: true, left: true, right: true }
+        : touch
           ? touchPanDirections(this.currentFrame, location)
           : undefined;
-      if (!location) return;
       this.touchPan = directions
         ? { clientX: event.clientX, clientY: event.clientY, directions }
         : undefined;
@@ -1010,7 +1117,12 @@ export class WebHostSceneRuntime {
       this.capturedViewportRevision = this.pointerViewportRevision;
       this.pointerDownLinkTarget =
         button === "primary" ? this.linkTarget(location) : undefined;
-      this.terminalMount.focus?.({ preventScroll: true });
+      const editor = this.editing.negotiated
+        ? this.accessibilityTree?.textInputAt(location.x, location.y)
+        : undefined;
+      if (this.editing.panelActive) this.editing.clipboard.beginAction(event);
+      if (editor) this.accessibilityTree?.focusTextInput(editor);
+      else this.terminalMount.focus?.({ preventScroll: true });
       this.terminalMount.setPointerCapture?.(event.pointerId);
       this.onInput(
         this.inputEncoder.encodePointerDown(
@@ -1048,6 +1160,10 @@ export class WebHostSceneRuntime {
     };
 
     const handlePointerUp = (event: PointerEvent) => {
+      if (event.metaKey && !this.editing.negotiated) {
+        this.cancelGeometryPointer();
+        return;
+      }
       if (event.pointerType === "touch" && event.isPrimary === false) return;
       this.touchPan = undefined;
       if (event.pointerId === this.canceledPointerId) {
@@ -1055,8 +1171,9 @@ export class WebHostSceneRuntime {
         return;
       }
       const location = this.hasCapturedPointer
-        ? this.rawCellLocation(event)
+        ? adjustTouchHandle(this.rawCellLocation(event))
         : this.cellLocation(event);
+      this.touchHandleShift = undefined;
       this.hasCapturedPointer = false;
       this.capturedPointerId = undefined;
       this.capturedPointerLocation = undefined;
@@ -1069,6 +1186,7 @@ export class WebHostSceneRuntime {
         return;
       }
 
+      if (this.editing.panelActive) this.editing.clipboard.beginAction(event);
       const button =
         this.inputEncoder.pointerButton(event.button) ??
         this.activePointerButton;
@@ -1093,6 +1211,7 @@ export class WebHostSceneRuntime {
     };
 
     const handlePointerMove = (event: PointerEvent) => {
+      if (event.metaKey && !this.editing.negotiated) return;
       if (event.pointerType === "touch" && event.isPrimary === false) return;
       if (event.pointerId === this.canceledPointerId) {
         if (event.buttons) return;
@@ -1102,7 +1221,7 @@ export class WebHostSceneRuntime {
       }
       const location =
         event.buttons && this.hasCapturedPointer
-          ? this.rawCellLocation(event)
+          ? adjustTouchHandle(this.rawCellLocation(event))
           : this.cellLocation(event);
       if (!location) {
         return;
@@ -1182,12 +1301,23 @@ export class WebHostSceneRuntime {
       if (event.pointerId === this.capturedPointerId)
         this.cancelGeometryPointer();
     };
+    const handleContextMenu = (event: MouseEvent) => {
+      if (!event.cancelable || !this.editing.negotiated) return;
+      const location = this.cellLocation(event);
+      if (!location) return;
+      const hit = this.accessibilityTree?.textInputAt(location.x, location.y);
+      // The preceding secondary-button press already opened the editor menu.
+      if (hit && hit.role !== "secureField") event.preventDefault();
+    };
     const blurPointer = () => this.cancelGeometryPointer();
     globalThis.window?.addEventListener?.("blur", blurPointer);
     this.terminalMount.addEventListener("pointercancel", cancelPointer);
     this.terminalMount.addEventListener("lostpointercapture", cancelPointer);
     this.terminalMount.addEventListener("keydown", handleKeyDown);
     this.terminalMount.addEventListener("paste", handlePaste);
+    this.terminalMount.addEventListener("dragover", dropTarget);
+    this.terminalMount.addEventListener("drop", handleDrop);
+    this.terminalMount.addEventListener("contextmenu", handleContextMenu);
     this.terminalMount.addEventListener("pointerdown", handlePointerDown);
     this.terminalMount.addEventListener("pointerup", handlePointerUp);
     this.terminalMount.addEventListener("pointermove", handlePointerMove);
@@ -1197,6 +1327,7 @@ export class WebHostSceneRuntime {
     this.syncTouchMoveListener = (frame) => {
       const needed =
         !!this.touchPan ||
+        !!frame?.editingInputV2?.selectionRects?.length ||
         !!frame?.dragRegions?.length ||
         !!frame?.scrollRegions?.some(
           ({ rect, content }) => content[0] > rect[2] || content[1] > rect[3],
@@ -1222,6 +1353,9 @@ export class WebHostSceneRuntime {
       );
       this.terminalMount.removeEventListener("keydown", handleKeyDown);
       this.terminalMount.removeEventListener("paste", handlePaste);
+      this.terminalMount.removeEventListener("dragover", dropTarget);
+      this.terminalMount.removeEventListener("drop", handleDrop);
+      this.terminalMount.removeEventListener("contextmenu", handleContextMenu);
       this.terminalMount.removeEventListener("pointerdown", handlePointerDown);
       this.terminalMount.removeEventListener("pointerup", handlePointerUp);
       this.terminalMount.removeEventListener("pointermove", handlePointerMove);
@@ -1351,6 +1485,7 @@ export class WebHostSceneRuntime {
 
   private cancelGeometryPointer(): void {
     this.touchPan = undefined;
+    this.touchHandleShift = undefined;
     const id = this.capturedPointerId;
     const location = this.capturedPointerLocation;
     const revision = this.capturedPointerRevision;
@@ -1369,6 +1504,7 @@ export class WebHostSceneRuntime {
             location,
             revision,
             viewportRevision,
+            id,
           ),
         );
       if (this.terminalMount.hasPointerCapture?.(id))
@@ -1547,6 +1683,10 @@ export class WebHostSceneRuntime {
       return;
     }
 
+    this.editing.present(frame);
+    this.inputEncoder.editingInputV2 = this.editing.negotiated;
+    this.editButton.hidden =
+      !this.editing.editor || this.editing.editor === "secureField";
     tree.present(
       frame.accessibilityTree ?? [],
       {

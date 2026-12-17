@@ -1,4 +1,10 @@
 import {
+  type BrowserEditingFrame,
+  browserEditingConvention,
+  type EditingKey,
+  isBrowserEditingFrame,
+} from "./EditingWire.ts";
+import {
   CELL_ARITY,
   DELTA_ROW_ARITY,
   LINK_ROW_ARITY,
@@ -406,6 +412,7 @@ export interface HostWireFrame {
   rows: HostWireCell[][];
   images?: HostWireImage[];
   damage?: HostWireDamage;
+  editingInputV2?: BrowserEditingFrame;
   accessibilityTree?: HostWireAccessibilityNode[];
   accessibilityActionResponse?: HostWireAccessibilityActionResponse;
   accessibilityFocusRequest?: HostWireAccessibilityFocusRequest;
@@ -450,6 +457,7 @@ export interface HostWireDeltaFrame {
   deltaRows: HostWireDeltaRow[];
   images?: HostWireImage[];
   damage?: HostWireDamage;
+  editingInputV2?: BrowserEditingFrame;
   accessibilityTree?: HostWireAccessibilityNode[];
   accessibilityActionResponse?: HostWireAccessibilityActionResponse;
   accessibilityFocusRequest?: HostWireAccessibilityFocusRequest;
@@ -517,19 +525,7 @@ export interface WebHostOutputSink {
 }
 
 export interface WebHostKeyInput {
-  key:
-    | "return"
-    | "space"
-    | "tab"
-    | "arrowLeft"
-    | "arrowRight"
-    | "arrowUp"
-    | "arrowDown"
-    | "backspace"
-    | "escape"
-    | "home"
-    | "end"
-    | "character";
+  key: EditingKey;
   character?: string;
   modifiers?: number;
 }
@@ -542,6 +538,8 @@ export interface WebHostMouseInput {
   deltaX?: number;
   deltaY?: number;
   modifiers?: number;
+  /** Present only after acknowledgement on this connection. */
+  pointer?: { id: number; count: number; touch: boolean };
 }
 
 const recordPrefix = "\u001E";
@@ -1007,6 +1005,7 @@ export class WebHostOutputDecoder {
       rows,
       images: frame.images,
       damage: frame.damage,
+      editingInputV2: frame.editingInputV2,
       accessibilityTree: frame.accessibilityTree,
       accessibilityActionResponse: frame.accessibilityActionResponse,
       accessibilityFocusRequest: frame.accessibilityFocusRequest,
@@ -1190,7 +1189,7 @@ export function encodeCapabilitiesControlMessage(): Uint8Array {
   // `relativeAccessibilityPaths` lets both frame forms refer to an earlier
   // parent in their own tree. The decoder expands them before validation.
   return textEncoder.encode(
-    `${recordPrefix}caps:{"acceptsDeltaFrames":true,"styleAppend":true,"geometryRevisions":true,"sharedViewport":true,"relativeAccessibilityPaths":true}\n`,
+    `${recordPrefix}caps:{"acceptsDeltaFrames":true,"styleAppend":true,"geometryRevisions":true,"sharedViewport":true,"relativeAccessibilityPaths":true,"editingInputV2":true,"editingConvention":"${browserEditingConvention()}"}\n`,
   );
 }
 
@@ -1234,7 +1233,9 @@ export function encodeResyncControlMessage(
 }
 
 export function encodeKeyInputMessage(input: WebHostKeyInput): Uint8Array {
-  const modifiers = Math.max(0, Math.round(input.modifiers ?? 0));
+  const modifiers = input.modifiers ?? 0;
+  if (!Number.isInteger(modifiers) || modifiers < 0 || modifiers > 7)
+    throw new RangeError("Legacy key modifiers must fit in three bits");
   if (input.key === "character") {
     return textEncoder.encode(
       `${recordPrefix}key:character:${encodeURIComponent(input.character ?? "")}:${modifiers}\n`,
@@ -1267,21 +1268,47 @@ export function encodeMouseInputMessage(
     !isGeometryRevision(geometryRevision)
   )
     throw new RangeError("Invalid pointer geometry revision");
+  const { pointer, modifiers = 0 } = input;
+  if (
+    !Number.isInteger(modifiers) ||
+    modifiers < 0 ||
+    modifiers > (pointer ? 63 : 7)
+  )
+    throw new RangeError("Invalid mouse modifiers");
+  if (
+    pointer &&
+    (!Number.isInteger(pointer.id) ||
+      pointer.id < 0 ||
+      pointer.id > 2147483647 ||
+      !Number.isInteger(pointer.count) ||
+      pointer.count < 0 ||
+      pointer.count > 255)
+  )
+    throw new RangeError("Invalid pointer identity or click count");
   return textEncoder.encode(
     recordPrefix +
       [
-        ...(viewportRevision !== undefined
-          ? ["mouseViewport", geometryRevision, viewportRevision]
-          : geometryRevision === undefined
-            ? ["mouse"]
-            : ["mouseGeometry", geometryRevision]),
+        ...(pointer
+          ? [
+              "mouse2",
+              geometryRevision ?? 0,
+              viewportRevision ?? 0,
+              pointer.id,
+              pointer.count,
+              pointer.touch ? 1 : 0,
+            ]
+          : viewportRevision !== undefined
+            ? ["mouseViewport", geometryRevision, viewportRevision]
+            : geometryRevision === undefined
+              ? ["mouse"]
+              : ["mouseGeometry", geometryRevision]),
         input.kind,
         formatCellCoordinate(input.x),
         formatCellCoordinate(input.y),
         input.button ?? "none",
         Math.round(input.deltaX ?? 0),
         Math.round(input.deltaY ?? 0),
-        Math.max(0, Math.round(input.modifiers ?? 0)),
+        modifiers,
       ].join(":") +
       "\n",
   );
@@ -1370,6 +1397,8 @@ function hasValidAdditiveFrameFields(
   frame: Partial<HostWireFrame> | Partial<HostWireDeltaFrame>,
 ): boolean {
   return (
+    (frame.editingInputV2 === undefined ||
+      isBrowserEditingFrame(frame.editingInputV2)) &&
     (frame.accessibilityFocusRequest === undefined ||
       isAccessibilityFocusRequest(frame.accessibilityFocusRequest)) &&
     isOptionalSafeInteger(frame.epoch) &&
