@@ -11,6 +11,17 @@ Additional release notes are available on
 
 ## [Unreleased]
 
+### Added
+
+- Canvas editors negotiate `editingInputV2` with WebSocket and WASI hosts.
+  The focused control can claim shortcuts while native text elements handle
+  composition, selection and committed text. Command and Control have
+  separate bindings.
+- Clipboard requests belong to the originating connection and editor.
+  A cut removes the selection only after a matching confirmed write.
+  See [Keyboard and pointer input](packages/web/README.md#keyboard-and-pointer-input)
+  for browser reservations, permissions and fallback behavior.
+
 ## [0.22.2] - 2026-11-28
 
 The browser runtime's accessibility mount is restructured without a behavior
