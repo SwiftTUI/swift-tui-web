@@ -22,6 +22,12 @@ Additional release notes are available on
   See [Keyboard and pointer input](packages/web/README.md#keyboard-and-pointer-input)
   for browser reservations, permissions and fallback behavior.
 
+### Fixed
+
+- Orca now speaks live updates in Firefox, including copy confirmation,
+  Edit menu choices and Find results. The announcement stays out of the
+  document's searchable text.
+
 ## [0.22.2] - 2026-11-28
 
 The browser runtime's accessibility mount is restructured without a behavior

@@ -1595,6 +1595,7 @@ test("runtime mounts accessibility tree and announces live-region changes", asyn
     expect(status.style.left).toBe("0px");
     expect(status.style.top).toBe("27px");
     expect(announcer.textContent).toBe("");
+    expect(announcer.children[0]?.getAttribute("alt")).toBe("Ready");
     expect(announcer.children[0]?.getAttribute("aria-label")).toBe("Ready");
 
     bridge.stdout.write(

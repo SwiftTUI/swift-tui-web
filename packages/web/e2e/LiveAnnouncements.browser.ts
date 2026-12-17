@@ -20,7 +20,11 @@ test("a compiled live update announces its value and retains control focus", asy
     const announcer = page.locator(".webhost-scene__accessibility-announcer");
     await expect(announcer).toHaveAttribute("aria-live", "polite");
     await expect(announcer).toHaveText("");
-    await expect(announcer.getByRole("img")).toHaveAccessibleName(message);
+    const alternative = announcer.getByRole("img");
+    await expect(alternative).toHaveAccessibleName(message);
+    await expect(alternative).toHaveAttribute("alt", message);
+    await expect(alternative).not.toHaveAttribute("src");
+    await expect(alternative).not.toHaveAttribute("role");
   }
   await page.evaluate(() => window.__compiledWasm.dispose());
 });
@@ -51,6 +55,12 @@ test("live alternatives preserve Unicode, priority and repeated delivery without
     api.present([]);
     const unchanged = announcer.firstElementChild === second;
     const text = announcer.textContent;
+    const selection = window.getSelection();
+    selection?.selectAllChildren(document.body);
+    const copiedAnnouncement = selection
+      ?.toString()
+      .includes("Urgent Ångström");
+    selection?.removeAllRanges();
     api.present([], undefined, [{ message: "", politeness: "polite" }]);
     const emptyChildren = announcer.childElementCount;
     api.present([], undefined, [{ message: " \n ", politeness: "polite" }]);
@@ -63,6 +73,7 @@ test("live alternatives preserve Unicode, priority and repeated delivery without
       replaced: first !== second,
       unchanged,
       text,
+      copiedAnnouncement,
       emptyChildren,
       blankChildren,
     };
@@ -74,6 +85,7 @@ test("live alternatives preserve Unicode, priority and repeated delivery without
     replaced: true,
     unchanged: true,
     text: "",
+    copiedAnnouncement: false,
     emptyChildren: 0,
     blankChildren: 0,
   });

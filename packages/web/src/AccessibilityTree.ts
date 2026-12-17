@@ -2027,12 +2027,11 @@ export class AccessibilityTreeMounter {
       this.announcerElement.replaceChildren();
       return;
     }
-    // A descendant text alternative participates in live-region announcements
-    // without adding a second searchable/copyable Text node beside the surface.
-    // Replace the child so repeated identical imperative messages remain new
-    // additions, while frames with no announcement leave the region untouched.
-    const content = document.createElement("span");
-    content.setAttribute("role", "img");
+    // Firefox exposes a labeled span as an image but Orca skips that live
+    // update. A native alt is spoken and adds no searchable or copyable text
+    // node. Leave src unset and replace the child even for repeated messages.
+    const content = document.createElement("img");
+    content.setAttribute("alt", message);
     content.setAttribute("aria-label", message);
     this.announcerElement.replaceChildren(content);
   }
@@ -2180,6 +2179,8 @@ function applyScreenReaderOnlyStyle(element: HTMLElement): void {
   element.style.overflow = "hidden";
   element.style.clipPath = "inset(50%)";
   element.style.whiteSpace = "nowrap";
+  // Firefox otherwise includes an image's alternative text in Select All.
+  element.style.userSelect = "none";
 }
 
 function roleMapping(role: string): RoleMapping {
