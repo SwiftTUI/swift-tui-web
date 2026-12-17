@@ -1685,8 +1685,23 @@ export class WebHostSceneRuntime {
 
     this.editing.present(frame);
     this.inputEncoder.editingInputV2 = this.editing.negotiated;
-    this.editButton.hidden =
-      !this.editing.editor || this.editing.editor === "secureField";
+    // Reserve the Edit slot as soon as the scene offers a field. Changing
+    // the chrome height on focus would issue a new geometry request and
+    // invalidate pointer events still targeting the displayed frame.
+    const showEdit = this.editing.canPresentPanel;
+    if (
+      this.editButton.hidden &&
+      this.editing.negotiated &&
+      (showEdit ||
+        frame.accessibilityTree?.some(
+          (node) =>
+            !node.hidden &&
+            node.isEnabled !== false &&
+            (node.role === "textEditor" || node.role === "textField"),
+        ))
+    )
+      this.editButton.hidden = false;
+    this.editButton.style.visibility = showEdit ? "" : "hidden";
     tree.present(
       frame.accessibilityTree ?? [],
       {

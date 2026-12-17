@@ -15,6 +15,7 @@ import {
 import {
   encodeKeyInputMessage,
   encodeMouseInputMessage,
+  type HostWireAccessibilityNode,
   type HostWireFrame,
   WebHostOutputDecoder,
 } from "./HostWireTransport.ts";
@@ -38,11 +39,15 @@ const base: BrowserEditingFrame = {
     { key: "character", character: "r", modifiers: 8 },
   ],
 };
+type EditorFrame = HostWireFrame & {
+  editingInputV2: BrowserEditingFrame;
+  accessibilityTree: [HostWireAccessibilityNode];
+};
 function frame(
   editing: Partial<BrowserEditingFrame> = {},
   text = "",
   selection: [number, number] = [text.length, text.length],
-): HostWireFrame {
+): EditorFrame {
   const input = { ...base, ...editing };
   return {
     version: 4,
@@ -562,5 +567,207 @@ test("a clipboard gesture pending acknowledgement does not survive hiding a scen
   await Bun.sleep(0);
   expect(reads).toBe(0);
   expect(data(1)).toMatchObject({ requestID: "1", outcome: "denied" });
+  session.reset();
+});
+
+test("a fast return to the first field waits for earlier edits and uses the new generation", () => {
+  const { session, records, data } = harness();
+  const first = frame();
+  const second = frame({
+    target: "name",
+    generation: "5",
+    editor: "textField",
+  });
+  const notes = first.accessibilityTree[0];
+  const name = { ...second.accessibilityTree[0], id: "name" };
+  const show = (surface: EditorFrame) => {
+    const current = surface.accessibilityTree[0];
+    const editingName = current.actionTarget === "name";
+    session.present({
+      ...surface,
+      accessibilityTree: [
+        editingName ? notes : current,
+        editingName ? { ...current, id: "name" } : name,
+      ],
+    });
+  };
+  show(first);
+  session.nativeEdit("notes", { text: "a", anchor: 1, head: 1 }, "insert");
+  session.controlAction(name, "focus", "1", () => records.push("focus name"));
+  session.nativeEdit("name", { text: "b", anchor: 1, head: 1 }, "insert");
+  session.nativeEdit("name", { text: "bc", anchor: 2, head: 2 }, "insert");
+  session.controlAction(notes, "focus", "2", () => records.push("focus notes"));
+  session.nativeEdit("notes", { text: "ad", anchor: 2, head: 2 }, "insert");
+  expect(records).toHaveLength(1);
+  expect(session.preservesNativeValue("notes")).toBe(true);
+  expect(session.preservesNativeValue("name")).toBe(true);
+  show(frame({ acknowledged: "1", revision: "9" }, "a"));
+  expect(records[1]).toBe("focus name");
+  show(second);
+  expect(data(2)).toMatchObject({
+    target: "name",
+    generation: "5",
+    replacement: "b",
+  });
+  show(
+    frame({ ...second.editingInputV2, acknowledged: "2", revision: "9" }, "b"),
+  );
+  expect(data(3)).toMatchObject({
+    target: "name",
+    generation: "5",
+    replacement: "c",
+  });
+  show(
+    frame(
+      { ...second.editingInputV2, acknowledged: "3", revision: "10" },
+      "bc",
+    ),
+  );
+  expect(records[4]).toBe("focus notes");
+  show(frame({ generation: "6", acknowledged: "3", revision: "9" }, "a"));
+  expect(data(5)).toMatchObject({
+    target: "notes",
+    generation: "6",
+    replacement: "d",
+    start: 1,
+  });
+  expect(records).toHaveLength(6);
+  session.reset();
+});
+
+test("stale, denied and removed editors never replay a queued native value", () => {
+  for (const reason of ["denied", "changed", "removed", "readOnly", "reset"]) {
+    const { session, records } = harness();
+    const first = frame();
+    const second = frame({
+      target: "name",
+      generation: "5",
+      editor: "textField",
+    });
+    const notes = first.accessibilityTree[0];
+    const name = { ...second.accessibilityTree[0], id: "name" };
+    const both = [notes, name];
+    session.present({ ...first, accessibilityTree: both });
+    session.controlAction(name, "focus", "1", () => records.push("focus name"));
+    session.nativeEdit("name", { text: "b", anchor: 1, head: 1 }, "insert");
+    session.controlAction(notes, "focus", "2", () =>
+      records.push("focus notes"),
+    );
+    expect(records).toEqual(["focus name"]);
+    if (reason === "reset") session.reset();
+    else if (reason === "removed") session.present(first);
+    else if (reason === "denied")
+      session.present({
+        ...first,
+        accessibilityTree: both,
+        accessibilityActionResponse: {
+          target: "name",
+          requestID: "1",
+          result: "outOfScope",
+        },
+      });
+    else
+      session.present({
+        ...second,
+        editingInputV2: {
+          ...second.editingInputV2,
+          editable: reason !== "readOnly",
+        },
+        accessibilityTree: [
+          notes,
+          reason === "changed"
+            ? { ...name, value: { type: "text", value: "external" } }
+            : name,
+        ],
+      });
+    session.present({ ...second, accessibilityTree: both });
+    expect(records).toEqual(
+      reason === "reset" ? ["focus name"] : ["focus name", "focus notes"],
+    );
+    expect(session.preservesNativeValue("name")).toBe(false);
+    session.reset();
+  }
+});
+
+test("a fast Save runs after the edit settles, even when the edit was rejected", () => {
+  for (const accepted of [true, false]) {
+    const { session, records } = harness();
+    const save: HostWireAccessibilityNode = {
+      id: "save",
+      actionTarget: "save",
+      role: "button",
+      rect: [0, 1, 8, 1],
+      actions: ["focus", "activate"],
+    };
+    const show = (surface: EditorFrame) => {
+      session.present({
+        ...surface,
+        accessibilityTree: [...surface.accessibilityTree, save],
+      });
+    };
+    show(frame());
+    session.nativeEdit("notes", { text: "a", anchor: 1, head: 1 }, "insert");
+    session.controlAction(save, "focus", "1", () => records.push("focus"));
+    session.controlAction(save, "activate", "2", () =>
+      records.push("activate"),
+    );
+    expect(records).toHaveLength(1);
+    show(
+      frame(
+        { acknowledged: "1", revision: "9", accepted },
+        accepted ? "a" : "",
+      ),
+    );
+    expect(records.slice(1)).toEqual(["focus"]);
+    session.present({
+      ...frame({
+        target: "save",
+        generation: "5",
+        editor: undefined,
+        acknowledged: "1",
+        accepted,
+      }),
+      accessibilityTree: [save],
+    });
+    expect(records.slice(1)).toEqual(["focus", "activate"]);
+    session.reset();
+  }
+});
+
+test("a pending password edit cannot follow a replaced document or enter diagnostics", () => {
+  const { session, records, issues } = harness();
+  const notes = frame();
+  const password: HostWireAccessibilityNode = {
+    id: "password",
+    actionTarget: "secret#1",
+    role: "secureField",
+    rect: [0, 1, 16, 1],
+    actions: ["focus", "editText"],
+  };
+  session.present({
+    ...notes,
+    accessibilityTree: [...notes.accessibilityTree, password],
+  });
+  session.controlAction(password, "focus", "1", () => {});
+  const text = crypto.randomUUID();
+  const edit = { text, anchor: text.length, head: text.length };
+  session.nativeEdit("secret#1", edit, "commit");
+  session.nativeEdit("secret#1", { ...edit, text: `${text}\ud800` }, "commit");
+  expect(session.preservesNativeValue("secret#1")).toBe(true);
+  expect(session.projectedMirror("secret#1") === undefined).toBe(true);
+  expect(issues.length).toBe(1);
+  expect(issues.some((message) => message.includes(text))).toBe(false);
+  for (const [generation, target] of [
+    ["5", "secret#2"],
+    ["6", "secret#1"],
+  ] as const) {
+    session.present({
+      ...frame({ target, generation, editor: "secureField" }),
+      accessibilityTree: [{ ...password, actionTarget: target }],
+    });
+    // Report only counts and flags, including when the test fails.
+    expect(records.length).toBe(0);
+    expect(session.preservesNativeValue(target)).toBe(false);
+  }
   session.reset();
 });

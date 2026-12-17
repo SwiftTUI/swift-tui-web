@@ -292,6 +292,180 @@ test.describe("Negotiated browser editing", () => {
     await expect(page.locator("textarea")).toHaveValue("after");
   });
 
+  test("moving focus away from a field keeps the Canvas and pointer targets in place", async ({
+    page,
+  }) => {
+    const edit = page.getByRole("button", { name: "Edit", exact: true });
+    const surface = page.locator("canvas.webhost-scene__surface");
+    await expect(edit).toBeVisible();
+    const bounds = await surface.boundingBox();
+    expect(bounds).not.toBeNull();
+
+    await paint(
+      page,
+      {
+        generation: "4",
+        target: "scene",
+        editor: undefined,
+        editable: undefined,
+        caret: undefined,
+      },
+      "",
+      { isFocused: false },
+    );
+    await expect(edit).toBeHidden();
+    expect(await surface.boundingBox()).toEqual(bounds);
+
+    await paint(page, { generation: "5" });
+    await expect(edit).toBeVisible();
+    expect(await surface.boundingBox()).toEqual(bounds);
+  });
+
+  test("an unpainted editor keeps native editing without an invisible Edit panel", async ({
+    page,
+  }) => {
+    const edit = page.getByRole("button", { name: "Edit", exact: true });
+    const input = page.locator("textarea");
+    await paint(page, { generation: "4" }, "", { isFocused: false });
+    await expect(edit).toBeHidden();
+    await expect(input).toBeFocused();
+    const nativeMenu = await input.evaluate((element) =>
+      element.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(nativeMenu).toBe(true);
+    await page.locator(".webhost-scene__edit").evaluate((element) => {
+      (element as HTMLButtonElement).click();
+    });
+    expect(await inputs(page)).toEqual([]);
+    await page.keyboard.type("a");
+    expect(await inputs(page)).toMatchObject([{ replacement: "a" }]);
+    await paint(
+      page,
+      { generation: "5", acknowledged: "1", revision: "2", editable: false },
+      "a",
+      { isFocused: true, actions: ["focus", "selectText"] },
+    );
+    await expect(edit).toBeVisible();
+    await edit.click();
+    expect(await inputs(page)).toMatchObject([
+      { replacement: "a" },
+      { command: "menu" },
+    ]);
+  });
+
+  for (const replaced of [true, false]) {
+    test(
+      "a password typed before focus reaches only the original field, replaced = " +
+        replaced,
+      async ({ page }) => {
+        const password: HostWireAccessibilityNode = {
+          id: "pass",
+          role: "secureField",
+          label: "Password",
+          rect: [0, 6, 24, 1],
+          actions: ["focus", "editText"],
+        };
+        // Generate the sentinel inside the browser and assert only flags and
+        // counts. Failure output must never include the original input.
+        const observed = await page.evaluate(
+          ({ node, password, binding, replaced }) => {
+            const api = window.accessibilityActions;
+            const show = (target: string, focused: boolean) =>
+              api.present(
+                [
+                  { ...node, isFocused: !focused },
+                  { ...password, actionTarget: target, isFocused: focused },
+                ],
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                focused
+                  ? {
+                      ...binding,
+                      generation: "4",
+                      caret: undefined,
+                      target,
+                      editor: "secureField",
+                    }
+                  : binding,
+              );
+            show("pass:1", false);
+            const field = document.querySelector<HTMLInputElement>(
+              "input[type=password]",
+            );
+            if (!field) throw new Error("Missing password field");
+            const sentinel = crypto.randomUUID();
+            const clean = () =>
+              field.value === "" &&
+              !document.documentElement.outerHTML.includes(sentinel);
+            field.focus();
+            field.value = sentinel;
+            field.dispatchEvent(
+              new InputEvent("input", {
+                bubbles: true,
+                inputType: "insertText",
+              }),
+            );
+            const immediate =
+              clean() && api.inputRecords.every((s) => !s.includes(sentinel));
+            show(replaced ? "pass:2" : "pass:1", true);
+            const sent = api.inputRecords.filter((s) => s.includes(sentinel));
+            const routed = sent.every(
+              (s) =>
+                s.startsWith("\x1etextEdit2:") &&
+                s.includes('"target":"pass:1"'),
+            );
+            api.inputRecords.length = 0;
+            return { immediate, routed, count: sent.length, clean: clean() };
+          },
+          { node, password, binding, replaced },
+        );
+        expect(observed).toEqual({
+          immediate: true,
+          routed: true,
+          count: replaced ? 0 : 1,
+          clean: true,
+        });
+      },
+    );
+  }
+
+  test("a password preedit never enters a native menu, copy or cut", async ({
+    page,
+  }) => {
+    await paint(
+      page,
+      { editor: "secureField", generation: "4", caret: undefined },
+      "",
+      {
+        role: "secureField",
+        isFocused: false,
+        actions: ["focus", "editText"],
+        textSelection: undefined,
+        value: undefined,
+      },
+    );
+    const accepted = await page
+      .locator("input[type=password]")
+      .evaluate((el) => {
+        const input = el as HTMLInputElement;
+        input.dispatchEvent(new CompositionEvent("compositionstart"));
+        input.value = "private";
+        input.select();
+        return ["contextmenu", "copy", "cut"].map((name) =>
+          input.dispatchEvent(
+            new Event(name, { bubbles: true, cancelable: true }),
+          ),
+        );
+      });
+    expect(accepted).toEqual([false, false, false]);
+    expect(await inputs(page)).toEqual([]);
+    await expect(page.getByRole("button", { name: "Edit" })).toBeHidden();
+  });
+
   test("Edit opens the active panel and its filter receives printable keys and a single IME commit", async ({
     page,
   }) => {
@@ -391,6 +565,127 @@ test.describe("Negotiated browser editing", () => {
     expect(await inputs(page)).toMatchObject([
       { target: "next:2", generation: "4", phase: "insert", replacement: "n" },
     ]);
+  });
+
+  test("immediately tabbing away from a newly filled field retains the committed text", async ({
+    page,
+  }) => {
+    const name: HostWireAccessibilityNode = {
+      ...node,
+      id: "name",
+      role: "textField",
+      label: "Name",
+      actionTarget: "name:2",
+      rect: [0, 6, 24, 1],
+    };
+    const show = async (focused: boolean, text = "") =>
+      page.evaluate(
+        ({ node, name, binding, focused, text }) => {
+          window.accessibilityActions.present(
+            [
+              { ...node, isFocused: !focused },
+              {
+                ...name,
+                isFocused: focused,
+                value: { type: "text", value: text },
+                textSelection: [text.length, text.length],
+              },
+            ],
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            focused
+              ? {
+                  ...binding,
+                  target: "name:2",
+                  generation: "4",
+                  editor: "textField",
+                  acknowledged: text ? "1" : "0",
+                  revision: text ? "2" : "1",
+                }
+              : binding,
+          );
+        },
+        { node, name, binding, focused, text },
+      );
+    const notes = page.getByRole("textbox", { name: "Notes" });
+    const field = page.getByRole("textbox", { name: "Name" });
+    await show(false);
+    await page.keyboard.press("Tab");
+    await field.fill("Ada");
+    await page.keyboard.press("Shift+Tab");
+    await expect(notes).toBeFocused();
+    expect(await inputs(page)).toHaveLength(0);
+    await show(true);
+    await expect(field).toHaveValue("Ada");
+    await expect(notes).toBeFocused();
+    expect(await inputs(page)).toMatchObject([
+      { target: "name:2", generation: "4", replacement: "Ada" },
+    ]);
+    await show(true, "Ada");
+    await expect(notes).toBeFocused();
+    const order = await page.evaluate(() =>
+      window.accessibilityActions.inputRecords
+        .filter(
+          (record) =>
+            record.endsWith(":focus") || record.includes("textEdit2:"),
+        )
+        .map((record) => record.split(":")[0]),
+    );
+    expect(order).toEqual([
+      "\x1eaccessibility",
+      "\x1etextEdit2",
+      "\x1eaccessibility",
+    ]);
+  });
+
+  test("read-only deletion cannot navigate away while a focus grant is pending", async ({
+    page,
+  }) => {
+    const editor = page.getByRole("textbox", { name: "Notes" });
+    const fields: Partial<HostWireAccessibilityNode> = {
+      properties: { readOnly: true },
+      actions: ["focus", "selectText"],
+      isFocused: false,
+    };
+    await paint(
+      page,
+      {
+        target: "scene",
+        generation: "4",
+        editor: undefined,
+        editable: undefined,
+        caret: undefined,
+        capture: [],
+      },
+      "Review",
+      fields,
+    );
+    await editor.focus();
+    const canceled = await editor.evaluate((element) =>
+      [
+        { key: "Backspace" },
+        { key: "Delete" },
+        { key: "Backspace", shiftKey: true },
+        { key: "Backspace", isComposing: true },
+        { key: "c", ctrlKey: true },
+        { key: "ArrowLeft", altKey: true },
+      ].map(
+        (key) =>
+          !element.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              ...key,
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+      ),
+    );
+    expect(canceled).toEqual([true, true, true, false, false, false]);
+    await editor.press("Backspace");
+    await expect(editor).toHaveValue("Review");
+    expect(await inputs(page)).toEqual([]);
   });
 
   test("a selectable-only editor supports named Find, software input and IME in its filter", async ({

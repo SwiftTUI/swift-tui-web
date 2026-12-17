@@ -820,10 +820,18 @@ export class AccessibilityTreeMounter {
       !acceptsAction(model, request.action)
     )
       return;
-    if (request.action === "focus") this.editing?.expectFocus(model);
     const requestID = this.requests.issue(model.actionTarget);
     this.trackReply(control, request.action, requestID);
-    this.sendAction?.(model.actionTarget, request, String(requestID));
+    const target = model.actionTarget;
+    const send = () => this.sendAction?.(target, request, String(requestID));
+    if (this.editing)
+      this.editing.controlAction(
+        model,
+        request.action,
+        String(requestID),
+        send,
+      );
+    else send();
   }
 
   /**
@@ -991,6 +999,9 @@ export class AccessibilityTreeMounter {
       return;
     }
     if (event.key === "Tab") return;
+    // Protect a native read-only input even before Swift grants focus.
+    // A negotiated editor otherwise leaves uncaptured keys to the browser.
+    if (this.blockReadOnlyDeletion(model, event)) return;
     if (
       event.shiftKey ||
       (this.editing?.negotiated &&
@@ -1009,7 +1020,6 @@ export class AccessibilityTreeMounter {
     if (this.moveWithinMenuOnKey(menu, model, event)) return;
     if (this.clickAnchorOnEnter(control, event)) return;
     if (this.moveBetweenTabsOnKey(model, event)) return;
-    if (this.blockReadOnlyDeletion(model, event)) return;
     this.handleControlKey(control, model, event);
   }
 
@@ -1300,6 +1310,11 @@ export class AccessibilityTreeMounter {
       element.addEventListener(operation, (event) => {
         event.stopPropagation();
         const model = this.currentModel(control);
+        if (model?.role === "secureField" && operation !== "paste") {
+          // A native preedit can still be present before the focus reply.
+          event.preventDefault();
+          return;
+        }
         if (
           !editing?.negotiated ||
           !model?.actionTarget ||
@@ -1332,15 +1347,16 @@ export class AccessibilityTreeMounter {
     }
     element.addEventListener("contextmenu", (event) => {
       const model = this.currentModel(control);
+      if (!event.cancelable || !model?.actionTarget || !editing?.negotiated)
+        return;
+      // An unpainted editor can use the native menu. Keep its event away
+      // from the canvas, and never hand a password preedit to the menu.
+      event.stopPropagation();
       if (
-        event.cancelable &&
-        model?.actionTarget &&
-        model.role !== "secureField" &&
-        editing?.command("menu", model.actionTarget)
-      ) {
+        model.role === "secureField" ||
+        editing.command("menu", model.actionTarget)
+      )
         event.preventDefault();
-        event.stopPropagation();
-      }
     });
     element.addEventListener("selectionchange", () =>
       this.reportNativeSelection(control),

@@ -186,9 +186,18 @@ confirmation stay with the input method. One final composition goes to Swift.
 
 Tab and Shift+Tab traverse semantic controls immediately unless a focused
 editor explicitly captures the chord. Disabled controls are skipped. At the
-ends of the control list, focus can leave the scene. The visible Edit button
-opens the focused editor's shared command list. Individual commands remain
-available to assistive technology without adding a Tab stop for every action.
+ends of the control list, focus can leave the scene. When you type and move
+on quickly, the browser keeps focus requests, early native edits and actions
+such as Save in order. It checks the new target and document before sending
+any edits. A shortcut needs a current capture grant and cannot be replayed
+on a later focus. The Edit button opens the focused editor's shared command
+list. Its reserved space keeps pointer targets in place. Individual commands
+remain available to assistive technology without adding a Tab stop for every
+action. A field in an accessibility representation can have native focus with
+no painted cells. It uses the native context menu and direct actions. The
+Canvas cannot show an Edit panel there. Password fields block menu, copy
+and cut events during composition and while focus is pending.
+
 In a selectable-only document the active Find panel still accepts a software
 keyboard and IME. Its filter leaves the document and its read-only semantics
 intact. A touch selection shows a handle at each visible endpoint, including a
@@ -198,7 +207,7 @@ editable, nonsecure input.
 Native edits use replacement ranges and directed selection in UTF-16 units.
 Undo and redo use Swift history. A browser keeps one request outstanding and
 queues later edits in order. An unexpected reply, external text change or
-focus change invalidates dependent edits and restores the authoritative
+loss of the target invalidates dependent edits and restores the authoritative
 value. A reconnect clears the entire queue. Secure fields publish no value
 or selection and never issue copy or cut requests. Native password proxies
 clear committed input and clear again on blur, replacement and disposal.

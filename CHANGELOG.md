@@ -24,6 +24,12 @@ Additional release notes are available on
 
 ### Fixed
 
+- Typing, tabbing through a second field and activating Save in quick
+  succession preserves the order of edits and control actions.
+- Moving focus between a text field and another control keeps the Canvas
+  in place so the next pointer event lands on the displayed control.
+- Backspace in a read-only editor stays on the page in WebKit, including
+  while a new focus request is still pending.
 - Orca now speaks live updates in Firefox, including copy confirmation,
   Edit menu choices and Find results. The announcement stays out of the
   document's searchable text.
