@@ -1267,8 +1267,14 @@ test.describe("Browser editing pointers", () => {
     await page.touchscreen.tap(box.x + cellWidth * 22, box.y + cellHeight * 2);
     const handles = page.locator(".webhost-scene__selection-handle");
     await expect(handles).toHaveCount(2);
-    const handle = await handles.last().boundingBox();
-    if (!handle) throw new Error("Expected touch handle");
+    // A repaint replaces both handles. Read the visible handle's geometry
+    // in one page task so a detached element cannot lose its bounding box.
+    await expect(handles.last()).toBeVisible();
+    const handle = await handles.last().evaluate((element) => {
+      const { x, y, width } = element.getBoundingClientRect();
+      return { x, y, width };
+    });
+    expect(handle.width).toBeGreaterThan(0);
     await page.evaluate(() => {
       window.accessibilityActions.inputRecords.length = 0;
     });

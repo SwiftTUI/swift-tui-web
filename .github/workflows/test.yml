@@ -65,8 +65,8 @@ jobs:
           echo "$RUNNER_TEMP/binaryen-version_130/bin" >> "$GITHUB_PATH"
       - uses: actions/cache@v6
         with:
-          path: Fixtures/BrowserApp/.build
-          key: browser-fixture-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.swift-version', 'Fixtures/BrowserApp/Package.swift', 'Fixtures/BrowserApp/Package.resolved') }}
+          path: Fixtures/.build
+          key: browser-fixture-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.swift-version', 'Fixtures/Package.swift', 'Fixtures/Package.resolved') }}
       - run: bun install --frozen-lockfile
       - run: bun run build:packages
       - name: Compile and package the versioned Swift fixture
@@ -75,7 +75,7 @@ jobs:
           set -o pipefail
           mkdir -p .build/browser-journey
           bun run build:browser-fixture 2>&1 | tee .build/browser-journey/wasm-build.log
-          git diff --exit-code -- Fixtures/BrowserApp/Package.resolved
+          git diff --exit-code -- Fixtures/Package.resolved Fixtures/BrowserApp/Package.resolved
       - uses: actions/upload-artifact@v7
         with:
           name: compiled-wasm-fixture

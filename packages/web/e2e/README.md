@@ -7,13 +7,13 @@ and are served with COOP/COEP headers.
 
 ## Running the journeys
 
-The development branch speaks wire version 4. Compiled journeys need a
-matching Swift producer. The standalone `Fixtures/BrowserApp` manifest stays
-pinned to the public HTTPS `swift-tui` tag **0.25.1** and records transitive
-versions in `Package.resolved`. On `1.0.0-dev`, run compiled checks in a
-coordination workspace that supplies the matching development framework.
+The browser speaks wire version 4. The journeys build the BrowserApp
+sources with `Fixtures/Package.swift`, which pins the public SwiftTUI Core
+alpha. The standalone package in `Fixtures/BrowserApp` remains frozen at
+SwiftTUI 0.25.1 for historical compatibility checks. Each manifest has
+its own lockfile.
 
-Run these commands from the web repository root in that workspace.
+Run these commands from the web repository root.
 
 ```bash
 bun install --frozen-lockfile
