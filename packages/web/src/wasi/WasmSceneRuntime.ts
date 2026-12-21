@@ -10,6 +10,11 @@ import {
   SharedInputQueueWriter,
 } from "./SharedInputQueue.ts";
 import {
+  type AppStorageAccess,
+  createAppStorage,
+  respondToAppStorage,
+} from "./WasiAppStorage.ts";
+import {
   mainThreadStackProfileEnvironmentDefaults,
   resolveWasmEngineCapabilities,
   type WasmEngineCapabilities,
@@ -176,6 +181,7 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
   private detachResizeListener?: () => void;
   private worker?: Worker;
   private executor?: MainThreadWasmExecutor;
+  private appStorage?: AppStorageAccess;
   private didMount = false;
   private runtimeDisposed = false;
   private stopped = false;
@@ -342,12 +348,20 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
       );
       return;
     }
-    const environment = {
+    const environment: Record<string, string> = {
       ...(this.executionMode === "main-thread"
         ? mainThreadStackProfileEnvironmentDefaults(this.capabilities)
         : {}),
       ...bridge.environment,
     };
+    // Custom workers may predate descriptor 3. Only the executing shim
+    // advertises storage once it has installed the descriptor.
+    delete environment.SWIFTTUI_APP_STORAGE;
+    const changeCell =
+      this.executionMode === "worker" && this.inputQueue
+        ? new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)
+        : undefined;
+    this.appStorage = createAppStorage(this.wasmURL, undefined, changeCell);
     this.stackProfile = effectiveStackProfile(environment);
     // consume() immediately drains the style, pointer and resize controls
     // queued during mount. Pick the live destination before attaching it.
@@ -417,6 +431,7 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
         environment,
         inputQueue: this.inputQueue,
         pauseCell: this.pauseCell,
+        appStorage: this.appStorage ? changeCell : undefined,
         identifyModule: !!this.onFailure,
       };
       worker.postMessage(message);
@@ -447,6 +462,8 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
     if (this.pauseCell) setWasmPauseCellPaused(this.pauseCell, false);
     this.worker?.terminate();
     this.worker = undefined;
+    this.appStorage?.dispose();
+    this.appStorage = undefined;
     this.executor?.dispose();
     this.executor = undefined;
   }
@@ -458,6 +475,7 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
     const executor = new MainThreadWasmExecutor({
       wasmURL: this.wasmURL.href,
       environment,
+      appStorage: this.appStorage,
       identifyModule: !!this.onFailure,
       onStdout: (chunk) => !this.stopped && bridge.stdout.write(chunk),
       onStderr: (chunk) => !this.stopped && bridge.stderr.write(chunk),
@@ -481,6 +499,9 @@ class WasmSceneRuntime extends WebHostSceneRuntime {
   private handleWorkerMessage(message: WasmSceneWorkerResponse): void {
     if (this.stopped) return;
     switch (message.type) {
+      case "app-storage":
+        respondToAppStorage(message, this.appStorage);
+        break;
       case "stdout":
         this.wasiBridge?.stdout.write(message.chunk);
         break;

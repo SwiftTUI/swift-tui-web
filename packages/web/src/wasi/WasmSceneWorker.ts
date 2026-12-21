@@ -1,8 +1,13 @@
-import { ConsoleStdout, Fd, WASI, wasi } from "@bjorn3/browser_wasi_shim";
+import { ConsoleStdout, Fd, type WASI, wasi } from "@bjorn3/browser_wasi_shim";
 import {
   type SharedInputQueueBuffers,
   SharedInputQueueReader,
 } from "./SharedInputQueue.ts";
+import {
+  type AppStorageMessage,
+  createAppWasi,
+  workerAppStorage,
+} from "./WasiAppStorage.ts";
 import { WasiPollScheduler } from "./WasiPollScheduler.ts";
 import { WasmExecution, type WasmExecutionFailure } from "./WasmExecution.ts";
 import {
@@ -25,6 +30,8 @@ export interface StartWasmSceneWorkerMessage {
    * messages from older runtimes — the worker then runs unpausable, as before.
    */
   pauseCell?: SharedArrayBuffer;
+  /** A host-provided dirty bit also enables the FD 3 storage protocol. */
+  appStorage?: SharedArrayBuffer;
 }
 
 export interface OutputWasmSceneWorkerMessage {
@@ -46,6 +53,7 @@ export interface ErrorWasmSceneWorkerMessage
 
 export type WasmSceneWorkerMessage = StartWasmSceneWorkerMessage;
 export type WasmSceneWorkerResponse =
+  | AppStorageMessage
   | OutputWasmSceneWorkerMessage
   | ExitWasmSceneWorkerMessage
   | ErrorWasmSceneWorkerMessage;
@@ -174,11 +182,8 @@ async function startWasmScene(
   const execution = new WasmExecution(message.identifyModule);
   try {
     const stdin = new BlockingInputFileDescriptor(message.inputQueue);
-    const wasiBridge = new WASI(
-      ["app.wasm"],
-      Object.entries(message.environment).map(
-        ([key, value]) => `${key}=${value}`,
-      ),
+    const wasiBridge = createAppWasi(
+      message.environment,
       [
         stdin,
         new ConsoleStdout((chunk) => {
@@ -194,6 +199,10 @@ async function startWasmScene(
           });
         }),
       ],
+      message.appStorage instanceof SharedArrayBuffer &&
+        message.appStorage.byteLength === Int32Array.BYTES_PER_ELEMENT
+        ? workerAppStorage(postWorkerMessage, undefined, message.appStorage)
+        : undefined,
     );
     installWasiPollScheduler(wasiBridge, stdin, message.pauseCell);
 

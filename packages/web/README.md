@@ -159,6 +159,26 @@ The page that hosts the WASI runtime must serve
 `Cross-Origin-Embedder-Policy: require-corp` so the `SharedArrayBuffer`-backed
 stdin works.
 
+## App and scene storage
+
+In a WASI app, `@AppStorage` saves small settings to the page's `localStorage`
+in both worker and main-thread execution. Scenes share settings for the same
+module origin and path. Query strings and fragments do not affect that key,
+so a cache-busting URL still reads the previous preferences. A different
+module path gets a separate store. The page handles storage for workers.
+Sibling scenes and other open pages can observe changes without a reload.
+
+`@SceneStorage` stays in the running scene. Switching scenes preserves it.
+Reloading the page or creating a new scene runtime resets it. Explicit
+in-memory Swift stores also stay out of browser storage.
+
+If the browser denies storage access, the guest can still use memory. A
+failed save, including a quota error, leaves the edit in memory. Older
+guests and hosts can run without the optional descriptor. Settings are
+plain text and are accessible to scripts on the page's origin. Keep
+credentials out of this store. A WebSocket client connects to a running
+native app whose settings belong to the server process.
+
 ## Canvas rendering
 
 Each scene draws cells, box glyphs, decorations and images on a 2D canvas.

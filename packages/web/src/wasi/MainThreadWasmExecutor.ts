@@ -1,11 +1,11 @@
 import {
   ConsoleStdout,
   Fd,
-  WASI,
   WASIProcExit,
   wasi,
 } from "@bjorn3/browser_wasi_shim";
 import { MainThreadInputQueue } from "./MainThreadInputQueue.ts";
+import { type AppStorageAccess, createAppWasi } from "./WasiAppStorage.ts";
 import { SuspendingWasiPollScheduler } from "./WasiPollScheduler.ts";
 import { jspiConstructors } from "./WasmEngineCapabilities.ts";
 import { WasmExecution, type WasmExecutionFailure } from "./WasmExecution.ts";
@@ -18,6 +18,7 @@ import {
 export interface MainThreadWasmExecutorOptions {
   wasmURL: string | URL;
   environment: Record<string, string>;
+  appStorage?: AppStorageAccess;
   identifyModule?: boolean;
   onStdout(chunk: Uint8Array): void;
   onStderr(chunk: Uint8Array): void;
@@ -88,16 +89,14 @@ export class MainThreadWasmExecutor {
         );
       }
 
-      const shim = new WASI(
-        ["app.wasm"],
-        Object.entries(this.options.environment).map(
-          ([key, value]) => `${key}=${value}`,
-        ),
+      const shim = createAppWasi(
+        this.options.environment,
         [
           new MainThreadInputFileDescriptor(this.stdin),
           new ConsoleStdout((chunk) => this.options.onStdout(chunk)),
           new ConsoleStdout((chunk) => this.options.onStderr(chunk)),
         ],
+        this.options.appStorage,
       );
 
       const instanceExports = (): { memory?: WebAssembly.Memory } | undefined =>
