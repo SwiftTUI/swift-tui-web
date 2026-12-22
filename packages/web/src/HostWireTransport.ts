@@ -1,3 +1,4 @@
+import { hasCyclicAccessibilityParents } from "./AccessibilityParents.ts";
 import {
   type BrowserEditingFrame,
   browserEditingConvention,
@@ -1318,6 +1319,30 @@ function formatCellCoordinate(value: number): string {
   return Number.isFinite(value) ? String(value) : "0";
 }
 
+function isHostWireLineStyle(value: unknown): value is HostWireLineStyle {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const line = value as Partial<HostWireLineStyle>;
+  return (
+    typeof line.pattern === "string" &&
+    (line.color === undefined || typeof line.color === "string")
+  );
+}
+
+function isHostWireStyle(value: unknown): value is HostWireStyle | null {
+  if (value === null) return true;
+  if (typeof value !== "object" || Array.isArray(value)) return false;
+  const style = value as HostWireStyle;
+  return (
+    (style.fg === undefined || typeof style.fg === "string") &&
+    (style.bg === undefined || typeof style.bg === "string") &&
+    isOptionalFiniteNumber(style.em) &&
+    isOptionalFiniteNumber(style.opacity) &&
+    (style.underline === undefined || isHostWireLineStyle(style.underline)) &&
+    (style.strikethrough === undefined ||
+      isHostWireLineStyle(style.strikethrough))
+  );
+}
+
 function isHostWireFrame(value: unknown): value is HostWireFrame {
   if (!value || typeof value !== "object") {
     return false;
@@ -1332,6 +1357,7 @@ function isHostWireFrame(value: unknown): value is HostWireFrame {
     isSurfaceGridDimension(frame.width) &&
     isSurfaceGridDimension(frame.height) &&
     Array.isArray(frame.styles) &&
+    frame.styles.every(isHostWireStyle) &&
     Array.isArray(frame.rows) &&
     frame.rows.every(isHostWireRow) &&
     (frame.images === undefined || isHostWireImages(frame.images)) &&
@@ -1361,6 +1387,7 @@ function isHostWireDeltaFrame(value: unknown): value is HostWireDeltaFrame {
     isSurfaceGridDimension(frame.width) &&
     isSurfaceGridDimension(frame.height) &&
     Array.isArray(frame.styles) &&
+    frame.styles.every(isHostWireStyle) &&
     Array.isArray(frame.deltaRows) &&
     frame.deltaRows.every(isHostWireDeltaRow) &&
     isOptionalSafeInteger(frame.baselineGen) &&
@@ -1540,9 +1567,9 @@ function isHostWireCell(value: unknown): value is HostWireCell {
 function expandRelativeAccessibilityPaths(
   tree: unknown,
 ): "admitted" | "invalid" | "budgetExceeded" {
-  if (!Array.isArray(tree) || !tree.some((node) => Array.isArray(node?.id)))
-    return "admitted";
+  if (!Array.isArray(tree)) return "admitted";
   if (tree.length > HOST_WIRE_MAX_METADATA_ENTRIES) return "budgetExceeded";
+  if (!tree.some((node) => Array.isArray(node?.id))) return "admitted";
 
   const idBytes: number[] = [];
   let remaining = HOST_WIRE_MAX_RECORD_BYTES;
@@ -1592,7 +1619,11 @@ function expandRelativeAccessibilityPaths(
 function isHostWireAccessibilityNodes(
   value: unknown,
 ): value is HostWireAccessibilityNode[] {
-  return Array.isArray(value) && value.every(isHostWireAccessibilityNode);
+  return (
+    Array.isArray(value) &&
+    value.every(isHostWireAccessibilityNode) &&
+    !hasCyclicAccessibilityParents(value)
+  );
 }
 
 function isHostWireAccessibilityNode(

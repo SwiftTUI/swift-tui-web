@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type {
   HostWireDamage,
   HostWireFrame,
@@ -100,6 +100,79 @@ test("hidden scene payload ownership follows the latest visible set and announce
   });
   scheduler.setHeld(false);
   clock.tick();
+});
+
+test("held announcements charge message and politeness UTF-16 bytes across frames", () => {
+  const clock = new ManualAnimationFrameScheduler();
+  const { scheduler, paints } = makeScheduler(clock);
+  scheduler.setHeld(true);
+  const large = { message: "", politeness: "x".repeat(65536) };
+  scheduler.present(frame({ accessibilityAnnouncements: [large] }));
+  expect(scheduler.statistics.queuedAnnouncementBytes).toBe(128 * 1024);
+  scheduler.present(
+    frame({
+      accessibilityAnnouncements: [
+        { message: "🙂", politeness: "x".repeat(65534) },
+      ],
+    }),
+  );
+  expect(scheduler.statistics).toMatchObject({
+    queuedAnnouncements: 2,
+    queuedAnnouncementBytes: 256 * 1024,
+    resourceLimitExceeded: false,
+  });
+  scheduler.present(
+    frame({ accessibilityAnnouncements: [{ message: "", politeness: "x" }] }),
+  );
+  expect(scheduler.statistics).toMatchObject({
+    pending: false,
+    queuedAnnouncements: 0,
+    queuedAnnouncementBytes: 0,
+    resourceLimitExceeded: true,
+  });
+  scheduler.setHeld(false);
+  clock.tick();
+  expect(paints).toHaveLength(0);
+});
+
+test("the announcement backlog retains only charged fields", () => {
+  const clock = new ManualAnimationFrameScheduler();
+  const { scheduler, paints } = makeScheduler(clock);
+  const item = { message: "done", politeness: "future", extra: "ignored" };
+  scheduler.present(frame({ accessibilityAnnouncements: [item] }));
+  scheduler.present(frame());
+  clock.tick();
+  expect(paints[0]?.accessibilityAnnouncements).toEqual([
+    { message: "done", politeness: "future" },
+  ]);
+});
+
+test("a failed reprojection promotes the queued frame to full paint and is not replayed", () => {
+  const clock = new ManualAnimationFrameScheduler();
+  const paints: SurfacePaintRequest[] = [];
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const scheduler = new SurfacePaintScheduler(clock, (request) => {
+      paints.push(request);
+      if (paints.length === 4) scheduler.requestRepaint();
+      if (paints.length === 2 || paints.length === 4)
+        throw new Error("paint failure");
+    });
+    scheduler.present(frame({ gen: 1 }));
+    clock.tick();
+    scheduler.present(frame({ gen: 2, damage: damage([[0, [[0, 1]]]]) }));
+    scheduler.reprojectVisible();
+    clock.tick();
+    expect(paints[2]?.frame?.gen).toBe(2);
+    expect(paints[2]?.damage).toBeUndefined();
+    scheduler.repaintNow();
+    expect(clock.scheduled).toBe(0);
+    scheduler.repaintNow();
+    expect(paints[4]?.frame).toBeUndefined();
+    expect(log).toHaveBeenCalledTimes(2);
+  } finally {
+    log.mockRestore();
+  }
 });
 
 test("geometry filtering preserves an eligible candidate and carries every decoded side effect", () => {

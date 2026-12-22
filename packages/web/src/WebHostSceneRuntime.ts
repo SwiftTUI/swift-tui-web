@@ -1648,33 +1648,38 @@ export class WebHostSceneRuntime {
     // Sizing the backing store clears it, so it happens here, immediately
     // before the frame that fills it — never on receipt of a deferred frame.
     const resized = this.resizeSurface();
-    this.painter.paint(
-      this.surfaceMetrics(),
-      request.frame,
-      resized ? undefined : request.damage,
-      request.recoveredImagePayloadIds,
-    );
-    // Reported before the ARIA sidecar sync so the timestamp brackets the
-    // visual paint alone; the sidecar is not part of the presented surface.
-    this.syncTouchMoveListener?.(request.frame);
-    this.onSurfacePainted?.({
-      frame: request.frame,
-      paintedAt: performance.now(),
-      coalescedFrameCount: request.coalescedFrameCount,
-    });
-    this.syncAccessibilityTree(
-      request.frame,
-      request.accessibilityAnnouncements,
-    );
-    this.focusOverlay?.present(
-      request.frame,
-      this.surfaceMetrics(),
-      this.geometry?.presented?.content.offsetX,
-      this.geometry?.presented?.content.offsetY,
-    );
-    if (this.geometry && !this.reprojecting) {
-      this.finishGeometryWait();
-      this.terminalMount.removeAttribute("aria-busy");
+    try {
+      this.painter.paint(
+        this.surfaceMetrics(),
+        request.frame,
+        resized ? undefined : request.damage,
+        request.recoveredImagePayloadIds,
+      );
+      // Reported before the ARIA sidecar sync so the timestamp brackets the
+      // visual paint alone; the sidecar is not part of the presented surface.
+      this.syncTouchMoveListener?.(request.frame);
+      this.onSurfacePainted?.({
+        frame: request.frame,
+        paintedAt: performance.now(),
+        coalescedFrameCount: request.coalescedFrameCount,
+      });
+    } finally {
+      // A Canvas error must not discard coalesced announcements or leave
+      // assistive input targeting the previous geometry.
+      this.syncAccessibilityTree(
+        request.frame,
+        request.accessibilityAnnouncements,
+      );
+      this.focusOverlay?.present(
+        request.frame,
+        this.surfaceMetrics(),
+        this.geometry?.presented?.content.offsetX,
+        this.geometry?.presented?.content.offsetY,
+      );
+      if (this.geometry && !this.reprojecting) {
+        this.finishGeometryWait();
+        this.terminalMount.removeAttribute("aria-busy");
+      }
     }
   }
 

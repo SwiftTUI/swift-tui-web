@@ -230,7 +230,8 @@ export class SurfacePaintScheduler {
     }
     const announcements = frame.accessibilityAnnouncements ?? [];
     const bytes = announcements.reduce(
-      (total, item) => total + item.message.length * 2,
+      (total, item) =>
+        total + (item.message.length + item.politeness.length) * 2,
       0,
     );
     if (
@@ -247,7 +248,10 @@ export class SurfacePaintScheduler {
       return;
     }
     next.announcementBytes += bytes;
-    next.accessibilityAnnouncements.push(...announcements);
+    // Retain only the two charged fields across frames. Unknown additive
+    // fields belong to the current wire record and can be arbitrarily large.
+    for (const { message, politeness } of announcements)
+      next.accessibilityAnnouncements.push({ message, politeness });
     this.pending = next;
     this.schedule();
   }
@@ -294,9 +298,7 @@ export class SurfacePaintScheduler {
     const frame = pending.frame
       ? spliceCarriedImagePayloads(pending.frame, pending.carriedImagePayloads)
       : undefined;
-    this.lastPaintedFrame = frame;
-    this.paints += 1;
-    this.paint({
+    this.deliverPaint({
       frame,
       damage: pending.damage,
       recoveredImagePayloadIds: [...pending.recoveredImagePayloadIds].sort(),
@@ -308,14 +310,36 @@ export class SurfacePaintScheduler {
   /** Reproject visible content without consuming the newer pending frame or side effects. */
   reprojectVisible(): void {
     if (this.disposed || !this.lastPaintedFrame) return;
-    this.paints++;
-    this.paint({
+    this.deliverPaint({
       frame: this.lastPaintedFrame,
       damage: undefined,
       recoveredImagePayloadIds: [],
       accessibilityAnnouncements: [],
       coalescedFrameCount: 0,
     });
+  }
+
+  private deliverPaint(request: SurfacePaintRequest): void {
+    // A synchronous host callback may present another frame or reset the
+    // session during paint. Publish the candidate before entering it.
+    this.lastPaintedFrame = request.frame;
+    this.paints += 1;
+    try {
+      this.paint(request);
+    } catch {
+      // The canvas may be partially drawn. Never replay a failed frame on
+      // resize, or apply incremental damage on top of those pixels.
+      if (this.lastPaintedFrame === request.frame)
+        this.lastPaintedFrame = undefined;
+      if (this.pending && this.pending.frame === request.frame) {
+        // A redraw requested during the failing paint would retry it forever.
+        this.cancelScheduled();
+        this.pending = undefined;
+      } else if (this.pending) this.pending.damage = undefined;
+      console.error(
+        "SwiftTUI could not paint the surface. The next frame will repaint it fully.",
+      );
+    }
   }
 
   /** Retire frames and side effects owned by a disconnected transport session. */

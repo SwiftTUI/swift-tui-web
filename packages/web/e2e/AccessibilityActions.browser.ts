@@ -90,31 +90,64 @@ async function records(page: Page) {
   return page.evaluate(() => [...window.accessibilityActions.records]);
 }
 
-test("a rejected hierarchy does not leave existing controls action-suppressed", async ({
+test("a cyclic record never changes the mounted hierarchy", async ({
   page,
 }) => {
   await page.goto("/health");
   await page.addScriptTag({ url: "/accessibility-actions.js", type: "module" });
   await page.waitForFunction(() => !!window.accessibilityActions);
   await present(page, [nodes[0]]);
-  const error = await page.evaluate((button) => {
-    try {
-      window.accessibilityActions.present([
-        button,
-        {
-          id: "invalid",
-          parentId: "invalid",
-          role: "group",
-          label: "Invalid hierarchy",
-          rect: [0, 1, 1, 1],
-        },
-      ]);
-    } catch (error) {
-      return String(error);
-    }
-    return "";
-  }, nodes[0]);
-  expect(error).toMatch(/HierarchyRequestError|ancestor|itself/);
+  const group = (id: string, parentId: string): HostWireAccessibilityNode => ({
+    id,
+    parentId,
+    role: "group",
+    label: "Invalid hierarchy",
+    rect: [0, 1, 1, 1],
+  });
+  for (const invalid of [
+    [group("a", "a")],
+    [group("a", "b"), group("b", "a")],
+  ]) {
+    await present(page, [{ ...nodes[0], label: "Changed" }, ...invalid]);
+    await expect(page.getByRole("button", { name: "Increment" })).toHaveCount(
+      1,
+    );
+    await expect(
+      page.getByRole("group", { name: "Invalid hierarchy" }),
+    ).toHaveCount(0);
+  }
+  await present(page, [{ ...nodes[0], label: "Recovered" }]);
+  await expect(page.getByRole("button", { name: "Recovered" })).toHaveCount(1);
+});
+
+test("a DOM insertion failure does not leave existing controls action-suppressed", async ({
+  page,
+}) => {
+  await page.goto("/health");
+  await page.addScriptTag({ url: "/accessibility-actions.js", type: "module" });
+  await page.waitForFunction(() => !!window.accessibilityActions);
+  await present(page, [nodes[0]]);
+  // Exercise the presenter's exception path independently of wire admission.
+  const attempted = await page.evaluate(
+    (next) => {
+      const tree = document.querySelector(".webhost-scene__accessibility-tree");
+      if (!tree) throw new Error("Missing accessibility tree");
+      let inserted = false;
+      const insert = tree.insertBefore;
+      tree.insertBefore = () => {
+        inserted = true;
+        throw new DOMException("Insertion failed", "HierarchyRequestError");
+      };
+      try {
+        window.accessibilityActions.present(next);
+      } finally {
+        tree.insertBefore = insert;
+      }
+      return inserted;
+    },
+    nodes.slice(0, 2),
+  );
+  expect(attempted).toBe(true);
   await page
     .getByRole("button", { name: "Increment", exact: true })
     .press("Space");

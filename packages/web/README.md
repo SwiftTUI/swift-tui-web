@@ -87,9 +87,11 @@ references. DOM IDs are collision-free and scoped to each mounted tree. Wire IDs
 are occurrence-free, so duplicate siblings can share one; each still gets its
 own element and DOM ID. A control is keyed by its own `actionTarget`, so its
 element does not change when a duplicate sibling appears or leaves; other
-duplicates are told apart by order. A child names the nearest preceding node
-with its `parentId`, and a relationship that names a shared ID is dropped as
-ambiguous. Read-only native editors retain focus but send no mutation
+duplicates are told apart by order. A child names the nearest preceding visible
+node with its `parentId`. A forward reference resolves to the first visible
+occurrence. The decoder rejects cycles before mounting, and children without
+a visible parent mount at the root. Relationships that name a shared ID are
+dropped as ambiguous. Read-only native editors retain focus but send no mutation
 requests. The Swift runtime independently rejects read-only assistive
 mutations. Role-appropriate properties remain the control author's
 responsibility; metadata alone does not implement selection, validation, popup
@@ -307,6 +309,14 @@ full repaint), an image payload that only a coalesced frame carried is spliced
 into the painted frame, and their accessibility announcements are delivered in
 order with the paint. Frames are still decoded and applied in transport order;
 only the paint is deferred.
+
+The pending queue retains up to 1,024 announcements and 256 KiB of UTF-16
+message and politeness text combined. Exceeding either limit stops the scene
+with a diagnostic. A Canvas drawing failure still delivers the queued
+announcements. The next frame repaints the full surface.
+
+The decoder rejects malformed style fields, including non-string colors and
+line patterns. Unknown line pattern names draw a solid line.
 
 The host updates input routing, pixels and ARIA bounds together
 with the visible frame when geometry revisions are negotiated. Legacy peers

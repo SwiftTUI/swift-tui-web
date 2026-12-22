@@ -4154,6 +4154,93 @@ test("pointer geometry and frame getters follow the newest frame before it is pa
   }
 });
 
+test("unknown decoration tokens paint as solid lines, including prototype names", async () => {
+  const dom = installFakeDOM();
+  try {
+    const { clock, context, present } = await mountBatchedRuntime({ dom });
+    const patterns = ["constructor", "__proto__", "toString", "future"];
+    present({
+      gen: 1,
+      styles: patterns.map((pattern) => ({
+        underline: { pattern, color: "red" },
+      })),
+      rows: [patterns.map((_, x) => [x, " ", 1, x]), []],
+    });
+    clock.tick();
+    expect(
+      context.operations
+        .filter((op) => op.type === "fillRect" && op.fillStyle === "red")
+        .map((op) => [op.x, op.width, op.height]),
+    ).toEqual([
+      [0, 10, 1],
+      [10, 10, 1],
+      [20, 10, 1],
+      [30, 10, 1],
+    ]);
+  } finally {
+    dom.restore();
+  }
+});
+
+test("a Canvas failure preserves announcements, skips replay and recovers pixels and ARIA on the next paint", async () => {
+  const dom = installFakeDOM();
+  const log = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const { runtime, clock, context, present } = await mountBatchedRuntime({
+      dom,
+    });
+    const mount = runtime.terminalMount as unknown as FakeElement;
+    const tree = childWithClass(mount, "webhost-scene__accessibility-tree");
+    const announcer = childWithClass(
+      mount,
+      "webhost-scene__accessibility-announcer",
+    );
+    const status = (label: string) => [
+      { id: "root", rect: [0, 0, 1, 1], role: "status", label },
+    ];
+    const draw = spyOn(context, "fillText").mockImplementationOnce(() => {
+      throw new Error("Canvas failed");
+    });
+    present({
+      gen: 1,
+      rows: [[], []],
+      accessibilityAnnouncements: [{ message: "queued", politeness: "polite" }],
+    });
+    present({
+      gen: 2,
+      rows: [[[0, "X", 1, 0]], []],
+      accessibilityTree: status("first"),
+    });
+    clock.tick();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(announcer.children[0]?.getAttribute("aria-label")).toBe("queued");
+    expect(
+      childWithData(tree, "accessibilityId", "root").getAttribute("aria-label"),
+    ).toBe("first");
+    runtime.resize(4, 2);
+    expect(draw).toHaveBeenCalledTimes(1);
+    draw.mockRestore();
+    present({
+      gen: 3,
+      rows: [[[0, "Y", 1, 0]], []],
+      damage: {
+        textRows: [],
+        requiresFullTextRepaint: false,
+        requiresFullGraphicsReplay: false,
+      },
+      accessibilityTree: status("recovered"),
+    });
+    clock.tick();
+    expect(fillTextOperations(context, "Y")).toHaveLength(1);
+    expect(
+      childWithData(tree, "accessibilityId", "root").getAttribute("aria-label"),
+    ).toBe("recovered");
+  } finally {
+    log.mockRestore();
+    dom.restore();
+  }
+});
+
 test("the ARIA sidecar advances with the paint and loses no coalesced announcement", async () => {
   const dom = installFakeDOM();
   try {

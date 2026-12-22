@@ -142,14 +142,18 @@ test("decoder accepts accessibility trees", () => {
   ]);
 });
 
-function accessibilityFrame(tree: unknown[], delta = false) {
+function accessibilityFrame(
+  tree: unknown[],
+  delta = false,
+  styles: unknown[] = [null],
+) {
   return encoder.encode(
     `\u001esurface:${JSON.stringify({
       version: 4,
       epoch: 1,
       width: 1,
       height: 1,
-      styles: [null],
+      styles,
       ...(delta
         ? { encoding: "delta", gen: 2, baselineGen: 1, deltaRows: [] }
         : { gen: 1, rows: [[]] }),
@@ -157,6 +161,90 @@ function accessibilityFrame(tree: unknown[], delta = false) {
     })}\n`,
   );
 }
+
+test("full and delta records refuse cyclic visible parent chains and recover", () => {
+  const node = (id: unknown, parentId?: string) => ({
+    id,
+    parentId,
+    role: "group",
+    rect: [0, 0, 1, 1],
+  });
+  const valid = accessibilityFrame([
+    node("a"),
+    node("b", "a"),
+    node("a", "b"),
+    node("c", "missing"),
+  ]);
+  for (const tree of [
+    [node("a", "a")],
+    [node("a", "b"), node("b", "a")],
+    [node("a", "a/b"), node([0, "/b"])],
+    [{ ...node("a"), hidden: true }, node("b", "a"), node("a", "b")],
+  ]) {
+    for (const delta of [false, true]) {
+      const output = new WebHostOutputDecoder();
+      expect(output.feed(valid)[0]?.type).toBe("surface");
+      const bad = accessibilityFrame(tree, delta);
+      expect(output.feed(bad)).toEqual([
+        { type: "text", text: decoder.decode(bad) },
+      ]);
+      expect(output.takeResyncRequest()).toEqual({ scope: "keyframe" });
+      expect(output.feed(valid)[0]?.type).toBe("surface");
+    }
+  }
+});
+
+test("long forward parent chains validate iteratively", () => {
+  const nodes = Array.from({ length: 16000 }, (_, index) => ({
+    id: String(index),
+    parentId: String(index + 1),
+    role: "group",
+    rect: [0, 0, 1, 1],
+  }));
+  const output = new WebHostOutputDecoder();
+  expect(output.feed(accessibilityFrame(nodes))[0]?.type).toBe("surface");
+  nodes.push({
+    id: String(nodes.length),
+    parentId: "0",
+    role: "group",
+    rect: [0, 0, 1, 1],
+  });
+  expect(output.feed(accessibilityFrame(nodes, true))[0]?.type).toBe("text");
+});
+
+test("full and delta style tables reject malformed known fields before retaining them", () => {
+  const valid = accessibilityFrame([], false, [
+    null,
+    {
+      fg: "red",
+      bg: "white",
+      em: 1,
+      opacity: 0.5,
+      underline: { pattern: "dash", color: "yellow" },
+      strikethrough: { pattern: "future" },
+      future: [1],
+    },
+  ]);
+  for (const bad of [["red"], 0, { color: "red" }, null]) {
+    for (const style of [
+      { fg: bad },
+      { bg: bad },
+      { underline: { pattern: bad } },
+      { strikethrough: { pattern: "solid", color: bad } },
+    ]) {
+      for (const delta of [false, true]) {
+        const output = new WebHostOutputDecoder();
+        expect(output.feed(valid)[0]?.type).toBe("surface");
+        const bytes = accessibilityFrame([], delta, [style]);
+        expect(output.feed(bytes)).toEqual([
+          { type: "text", text: decoder.decode(bytes) },
+        ]);
+        expect(output.takeResyncRequest()).toEqual({ scope: "keyframe" });
+        expect(output.feed(valid)[0]?.type).toBe("surface");
+      }
+    }
+  }
+});
 
 test("full and delta trees expand nested paths within each record and keep literal nodes", () => {
   const output = new WebHostOutputDecoder();

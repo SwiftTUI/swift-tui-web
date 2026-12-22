@@ -1,6 +1,13 @@
 import type { GlyphGeometrySink } from "./GlyphGeometry.ts";
 import type { HostWireLineStyle } from "./HostWireTransport.ts";
 
+const dashes = new Map<string, number[]>([
+  ["dot", [1, 3]],
+  ["dash", [4, 3]],
+  ["dashDot", [4, 3, 1, 3]],
+  ["dashDotDot", [4, 3, 1, 3, 1, 3]],
+]);
+
 /** One CSS-pixel stroke, with phase anchored to the surface's left edge.
  * The Canvas painter clips the strokes to the cell allocation. */
 export function emitTextDecoration(
@@ -30,14 +37,9 @@ export function emitTextDecoration(
     sink.stroke();
     return;
   }
-  const patternLengths = {
-    solid: [width],
-    dot: [1, 3],
-    dash: [4, 3],
-    dashDot: [4, 3, 1, 3],
-    dashDotDot: [4, 3, 1, 3, 1, 3],
-  }[pattern] ?? [width];
-  if (pattern === "solid") {
+  // Unknown wire tokens, including Object.prototype names, draw solid.
+  const patternLengths = dashes.get(pattern);
+  if (!patternLengths) {
     sink.fillRect(x, y - 0.5, width, 1);
     return;
   }

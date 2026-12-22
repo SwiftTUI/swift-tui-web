@@ -1,3 +1,4 @@
+import { accessibilityParentIndices } from "./AccessibilityParents.ts";
 import { AccessibilityRequests } from "./AccessibilityRequests.ts";
 import {
   presentSelection,
@@ -2285,7 +2286,7 @@ const presentationKeySeparator = "\u001F";
  * nodes sharing a target) takes an occurrence ordinal in frame order. A
  * `parentId` names the nearest preceding node with that id (the tree is in
  * pre-order); a relationship id resolves only when one node has it, as the
- * runtime removes ambiguous targets. Unresolved ids stay as they were.
+ * runtime removes ambiguous targets. A missing parent mounts at the root.
  */
 function presentationNodes(
   nodes: readonly HostWireAccessibilityNode[],
@@ -2312,16 +2313,11 @@ function presentationNodes(
   };
   const references = (ids: string[] | undefined) =>
     ids?.flatMap((id) => unique(id) ?? []);
-  const preceding = new Map<string, string>();
+  const parents = accessibilityParentIndices(nodes);
   return nodes.map((node, index) => {
     const key = keys[index] ?? node.id;
-    const parentId =
-      node.parentId === undefined
-        ? undefined
-        : (preceding.get(node.parentId) ??
-          keysByWireId.get(node.parentId)?.[0] ??
-          node.parentId);
-    preceding.set(node.id, key);
+    const parent = parents[index];
+    const parentId = parent === undefined ? undefined : keys[parent];
     const properties = node.properties && {
       ...node.properties,
       labelledBy: references(node.properties.labelledBy),
