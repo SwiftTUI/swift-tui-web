@@ -58,6 +58,44 @@ const geometryTimings: {
   painted?: number;
 }[] = [];
 const sentInputs: string[] = [];
+// Only the compiled editing journey opts in. Keep the range and sequence
+// numbers, never the content, clipboard, key, or target of an edit.
+const editingTimings: {
+  sequence: string;
+  kind: string;
+  sent: number;
+  before?: [number, number];
+  after?: [number, number];
+  acknowledged?: number;
+  accepted?: boolean;
+  selection?: [number, number];
+}[] = [];
+let editingStart: number | undefined;
+
+function observeEdit(text: string, frame?: HostWireFrame) {
+  if (
+    editingStart === undefined ||
+    frame?.editingInputV2?.editor !== "textEditor"
+  )
+    return;
+  const match = /^(textEdit2|key2):(.+)\n$/.exec(text.slice(1));
+  if (!match) return;
+  const { sequence, target, phase, command, anchor, head } = JSON.parse(
+    match[2],
+  );
+  if (target !== frame.editingInputV2.target) return;
+  editingTimings.push({
+    sequence,
+    kind: match[1] === "key2" ? "key" : (command ?? phase),
+    sent: performance.now() - editingStart,
+    before: frame.accessibilityTree?.find(
+      (node) => node.actionTarget === target,
+    )?.textSelection,
+    after: anchor === undefined ? undefined : [anchor, head],
+  });
+  if (editingTimings.length > 64) editingTimings.shift();
+}
+
 function observeAnimationFrame() {
   animationFrame++;
   if (!disposed) requestAnimationFrame(observeAnimationFrame);
@@ -95,6 +133,21 @@ class ObservedBridge extends BrowserWASIBridge {
         if (timing && timing.received === undefined)
           timing.received = performance.now();
         frames[sceneId] = frame;
+        const editing = frame.editingInputV2;
+        const pending = editingTimings.at(-1);
+        if (
+          editingStart !== undefined &&
+          editing?.editor === "textEditor" &&
+          pending &&
+          pending.acknowledged === undefined &&
+          editing.acknowledged === pending.sequence
+        ) {
+          pending.acknowledged = performance.now() - editingStart;
+          pending.accepted = editing.accepted;
+          pending.selection = frame.accessibilityTree?.find(
+            (node) => node.actionTarget === editing.target,
+          )?.textSelection;
+        }
         frameCounts[sceneId] = (frameCounts[sceneId] ?? 0) + 1;
         const text = frame.rows
           .map((row) => row.map((cell) => cell[1]).join(""))
@@ -120,6 +173,14 @@ class ObservedBridge extends BrowserWASIBridge {
 }
 
 const api = {
+  startEditingTrace() {
+    editingTimings.length = 0;
+    editingStart = performance.now();
+  },
+  finishEditingTrace() {
+    editingStart = undefined;
+    return editingTimings;
+  },
   probeVariants() {
     const actual = collectWasmEngineProbeSignals();
     const variants = [
@@ -226,6 +287,7 @@ const api = {
               const send = observed.onInput.bind(runtime);
               observed.onInput = (chunk) => {
                 const text = new TextDecoder().decode(chunk);
+                observeEdit(text, frames[options.descriptor.id]);
                 // Input observations are diagnostics, not an editable-value log.
                 sentInputs.push(
                   text.replace(
