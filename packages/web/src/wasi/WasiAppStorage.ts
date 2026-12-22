@@ -127,6 +127,12 @@ export class AppStorageFd extends Fd {
     super();
   }
 
+  override fd_prestat_get() {
+    // wasi-libc probes fd 3 for preopened directories. This character device
+    // ends that search. The shim's default NOTSUP makes libc exit with 71.
+    return { ret: wasi.ERRNO_BADF, prestat: null };
+  }
+
   override fd_fdstat_get() {
     const fdstat = new wasi.Fdstat(wasi.FILETYPE_CHARACTER_DEVICE, 0);
     fdstat.fs_rights_base = BigInt(wasi.RIGHTS_FD_READ | wasi.RIGHTS_FD_WRITE);

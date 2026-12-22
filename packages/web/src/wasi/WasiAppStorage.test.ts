@@ -97,6 +97,14 @@ test.each(["", "~41~2f~c3~a9"])(
   },
 );
 
+test("WASI preopen discovery stops at the storage descriptor without disabling it", () => {
+  const fd = new AppStorageFd(open(new MemoryStorage()));
+  expect(fd.fd_prestat_get()).toEqual({ ret: wasi.ERRNO_BADF, prestat: null });
+  send(fd, "set count\nSwift.Int:42");
+  send(fd, "get count");
+  expect(read(fd)).toBe("Swift.Int:42");
+});
+
 test("the descriptor bounds encoded keys and UTF-8 bytes and rejects malformed requests", () => {
   const storage = new MemoryStorage();
   const fd = new AppStorageFd(open(storage));
