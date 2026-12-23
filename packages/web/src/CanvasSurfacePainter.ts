@@ -83,6 +83,12 @@ interface DirtyRegion {
   rows: Map<number, DirtyRowRanges>;
 }
 
+// Bound retained RGBA pixels to 2 MiB and limit new canvases on a paint
+// with many distinct foreground colors.
+const MAX_SHADE_TILES = 128;
+const MAX_SHADE_TILE_PIXELS = 4096;
+const MAX_NEW_SHADE_TILES_PER_PAINT = 32;
+
 /**
  * Draws SwiftTUI surface frames onto a 2D canvas: background fills, per-cell
  * text/box-drawing/decorations, surface images, and damage-scoped dirty-region
@@ -90,10 +96,12 @@ interface DirtyRegion {
  * an image finishes decoding (via the `requestRedraw` callback).
  *
  * Geometry and style are supplied per paint via {@link SurfaceMetrics};
- * the painter holds only the canvas handle, the image cache, and the redraw
- * callback as durable state.
+ * the painter retains the canvas handle, the image and shade caches, and
+ * the redraw callback.
  */
 export class CanvasSurfacePainter {
+  private readonly shadeTiles = new Map<string, OffscreenCanvas>();
+  private remainingNewShadeTiles?: number;
   private readonly imageCache = new Map<string, CachedWebHostImage>();
   private readonly unresolvedImageIds = new Set<string>();
   private unresolvedImagePayloadCharacters = 0;
@@ -218,6 +226,10 @@ export class CanvasSurfacePainter {
     const scale =
       metrics.pixelScale ?? (globalThis.window?.devicePixelRatio || 1);
     context.setTransform(scale, 0, 0, scale, 0, 0);
+    this.remainingNewShadeTiles =
+      scale > 0 && Number.isInteger(scale)
+        ? MAX_NEW_SHADE_TILES_PER_PAINT
+        : undefined;
     context.textBaseline = "alphabetic";
 
     context.fillStyle = forcedColors
@@ -267,6 +279,7 @@ export class CanvasSurfacePainter {
     }
     this.disposed = true;
     this.canvas = undefined;
+    this.shadeTiles.clear();
     this.requestRedraw = () => {};
     for (const id of this.imageCache.keys()) {
       this.removeCachedImage(id);
@@ -690,7 +703,18 @@ export class CanvasSurfacePainter {
       context.clip();
       try {
         context.globalAlpha = opacity;
-        if (text !== " ") {
+        if (
+          text !== " " &&
+          !this.drawShadeTile(
+            context,
+            text,
+            foreground,
+            rectX,
+            rectY,
+            width,
+            metrics.cellHeight,
+          )
+        ) {
           context.fillStyle = foreground;
           context.strokeStyle = foreground;
           if (
@@ -737,6 +761,59 @@ export class CanvasSurfacePainter {
       }
     }
     context.globalAlpha = 1;
+  }
+
+  // Reuse the glyph's transparent, cell-local ink. The caller has already
+  // painted the background and installed the cell and damage clips. Fractional
+  // edges need the original per-dot antialiasing, and image alpha can round
+  // differently from fillRect, so leave those cases on the geometry path.
+  private drawShadeTile(
+    context: CanvasRenderingContext2D,
+    text: string,
+    foreground: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): boolean {
+    if (
+      (text !== "░" && text !== "▒" && text !== "▓") ||
+      this.remainingNewShadeTiles === undefined ||
+      !Number.isInteger(x) ||
+      !Number.isInteger(y) ||
+      !Number.isInteger(width) ||
+      !Number.isInteger(height) ||
+      width <= 0 ||
+      height <= 0 ||
+      width * height > MAX_SHADE_TILE_PIXELS ||
+      context.globalAlpha !== 1 ||
+      context.globalCompositeOperation !== "source-over" ||
+      !/^#[\da-f]{6}(?:ff)?$/i.test(foreground) ||
+      typeof OffscreenCanvas === "undefined"
+    ) {
+      return false;
+    }
+
+    const key = `${text}:${width}:${height}:${foreground}`;
+    let tile = this.shadeTiles.get(key);
+    if (!tile) {
+      if (this.remainingNewShadeTiles === 0) return false;
+      this.remainingNewShadeTiles--;
+      tile = new OffscreenCanvas(width, height);
+      const ink = tile.getContext("2d");
+      if (!ink) return false;
+      ink.fillStyle = foreground;
+      emitGlyphGeometry(ink, text, { x: 0, y: 0, width, height });
+      if (this.shadeTiles.size >= MAX_SHADE_TILES) {
+        const oldest = this.shadeTiles.keys().next().value;
+        if (oldest !== undefined) this.shadeTiles.delete(oldest);
+      }
+      this.shadeTiles.set(key, tile);
+    }
+
+    context.imageSmoothingEnabled = false;
+    context.drawImage(tile, x, y);
+    return true;
   }
 
   private dirtyRegionForDamage(

@@ -4,6 +4,26 @@ import type {} from "./canvas-damage.fixture.ts";
 for (const scale of [1, 2]) {
   test.describe(`Canvas damage at device scale ${scale}`, () => {
     test.use({ deviceScaleFactor: scale });
+    test("shade tiles match individual dots on full and clipped repaints", async ({
+      page,
+    }) => {
+      await page.goto("/health");
+      await page.addScriptTag({ url: "/canvas-damage.js", type: "module" });
+      await page.waitForFunction(
+        () => typeof window.runCanvasShadeAudit === "function",
+      );
+      for (const pixelScale of [undefined, 1.25, 1.5, 3]) {
+        const result = await page.evaluate(
+          (override) => window.runCanvasShadeAudit(override),
+          pixelScale,
+        );
+        expect(result).toEqual({
+          fullDifferences: 0,
+          partialDifferences: 0,
+          tiles: Number.isInteger(pixelScale ?? scale) ? 6 : 0,
+        });
+      }
+    });
     for (const overlapping of [false, true]) {
       test(`partial repaint matches full pixels with ${overlapping ? "overlapping" : "one"} translucent image`, async ({
         page,

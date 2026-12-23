@@ -13,6 +13,49 @@ import {
 import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import { normalizeWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
+test("Canvas bounds new shade tiles per paint and reuses them only at integer scales", () => {
+  const original = globalThis.OffscreenCanvas;
+  class Tile {
+    getContext() {
+      return new RecordingCanvasContext();
+    }
+  }
+  Reflect.set(globalThis, "OffscreenCanvas", Tile);
+  const painter = new CanvasSurfacePainter();
+  const context = new RecordingCanvasContext();
+  painter.attach(fakeCanvas(context), () => {});
+  const frame: HostWireFrame = {
+    version: 4,
+    width: 34,
+    height: 1,
+    styles: Array.from({ length: 33 }, (_, i) => ({
+      fg: `#${i.toString(16).padStart(6, "0")}`,
+    })),
+    rows: [Array.from({ length: 34 }, (_, x) => [x, "▒", 1, x % 33])],
+  };
+  const grid = { ...metrics, columns: frame.width, rows: 1 };
+  try {
+    // The 33rd color falls back to dots. The final cell repeats the first.
+    painter.paint({ ...grid, pixelScale: 1 }, frame);
+    expect(new Set(context.drawnImages).size).toBe(32);
+    expect(context.drawnImages).toHaveLength(33);
+    expect(context.drawnImages.at(-1)).toBe(context.drawnImages[0]);
+    expect(context.fillColors).toContain("#000020");
+
+    const first = context.drawnImages[0];
+    context.drawnImages.length = 0;
+    painter.paint({ ...grid, pixelScale: 1.25 }, frame);
+    expect(context.drawnImages).toHaveLength(0);
+    painter.paint({ ...grid, pixelScale: 2 }, frame);
+    expect(context.drawnImages).toHaveLength(34);
+    expect(context.drawnImages[0]).toBe(first);
+  } finally {
+    painter.dispose();
+    if (original) globalThis.OffscreenCanvas = original;
+    else Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+  }
+});
+
 test("Canvas adopts forced system colors and repaints when the preference changes without cell damage", () => {
   const original = globalThis.matchMedia;
   let forced = false;
@@ -506,6 +549,7 @@ function fakeCanvas(context: RecordingCanvasContext): HTMLCanvasElement {
 }
 
 class RecordingCanvasContext {
+  globalCompositeOperation = "source-over";
   fillStyle: string | CanvasGradient | CanvasPattern = "";
   strokeStyle: string | CanvasGradient | CanvasPattern = "";
   font = "";

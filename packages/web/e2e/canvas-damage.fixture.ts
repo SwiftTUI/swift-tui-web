@@ -28,6 +28,11 @@ declare global {
       full: number[];
       outsideSpanInk: number;
     };
+    runCanvasShadeAudit(pixelScale?: number): {
+      fullDifferences: number;
+      partialDifferences: number;
+      tiles: number;
+    };
     runCanvasClipQualification(): {
       clippedMs: number;
       unclippedMs: number;
@@ -36,6 +41,98 @@ declare global {
     };
   }
 }
+
+window.runCanvasShadeAudit = (pixelScale) => {
+  const scale = pixelScale ?? window.devicePixelRatio;
+  const metrics = {
+    columns: 9,
+    rows: 2,
+    cellWidth: 7,
+    cellHeight: 11,
+    pixelScale,
+    style: normalizeWebHostTerminalStyle({ theme: { background: "#102030" } }),
+  };
+  const frame: HostWireFrame = {
+    version: 4,
+    width: metrics.columns,
+    height: metrics.rows,
+    styles: [
+      { fg: "#35d7a3ff", bg: "#b92179" },
+      { fg: "#35d7a3ff", bg: "#080400" },
+      { fg: "#35d7a3ff", bg: "#b92179", em: 16 },
+      { fg: "#35d7a3ff", opacity: 0.375 },
+      { fg: "#35d7a378" },
+      { fg: "#35d7a3ff", bg: "#482417" },
+    ],
+    rows: [
+      [],
+      [
+        [0, "░", 1, 0],
+        [1, "▒", 1, 0],
+        [2, "▓", 1, 0],
+        [3, "░", 1, 1], // Same ink at an odd origin over a new background.
+        [4, "▒", 2, 5],
+        [6, "▓", 1, 2],
+        [7, "▓", 1, 3],
+        [8, "▒", 1, 4],
+      ],
+    ],
+  };
+  // Replace only the right half of the wide shade. Its phase is relative
+  // to the cell's left edge, not the start of the damaged region.
+  const damage: HostWireDamage = {
+    textRows: [[1, [[5, 6]]]],
+    requiresFullTextRepaint: false,
+    requiresFullGraphicsReplay: false,
+  };
+  const changed = { ...frame, styles: [...frame.styles] };
+  changed.styles[5] = { fg: "#fe6301" };
+  function render() {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(metrics.columns * metrics.cellWidth * scale);
+    canvas.height = Math.ceil(metrics.rows * metrics.cellHeight * scale);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Missing 2D context for shade audit");
+    const pixels = () =>
+      context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const painter = new CanvasSurfacePainter();
+    painter.attach(canvas, () => {});
+    try {
+      painter.paint(metrics, frame);
+      const full = pixels();
+      painter.paint(metrics, changed, damage);
+      return { full, partial: pixels() };
+    } finally {
+      painter.dispose();
+    }
+  }
+
+  // Without OffscreenCanvas the painter emits the original individual dots.
+  // Compare all RGBA channels, including untouched pixels and clipped edges.
+  const original = window.OffscreenCanvas;
+  let tiles = 0;
+  try {
+    Reflect.set(window, "OffscreenCanvas", undefined);
+    const reference = render();
+    window.OffscreenCanvas = new Proxy(original, {
+      construct(target, args) {
+        tiles++;
+        return Reflect.construct(target, args);
+      },
+    });
+    const actual = render();
+    return {
+      fullDifferences: actual.full.filter((v, i) => v !== reference.full[i])
+        .length,
+      partialDifferences: actual.partial.filter(
+        (v, i) => v !== reference.partial[i],
+      ).length,
+      tiles,
+    };
+  } finally {
+    window.OffscreenCanvas = original;
+  }
+};
 
 // Qualification-only counterfactual: disable the per-cell save/clip/restore
 // calls on a full, image-free paint. Production clipping is unchanged.
