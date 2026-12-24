@@ -1,5 +1,5 @@
 {
-  "originHash" : "0d82ea5b4668cc15875d4f96ba10dfed735db130e37e04270e77b5a9fd70d5af",
+  "originHash" : "e9854a9b98bd92e4dca7bd6099199ff7c19859eeeac7e1ddd5c65dd40180669c",
   "pins" : [
     {
       "identity" : "swift-collections",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SwiftTUI/swift-tui-core.git",
       "state" : {
-        "revision" : "b38e1f313f6c5255152288d4b2dab1d0f5db11dc",
-        "version" : "1.0.0-alpha.7"
+        "revision" : "ff38ec65d359ee671ee704290dd5dfcffc2f1bab",
+        "version" : "1.0.0-alpha.8"
       }
     }
   ],
