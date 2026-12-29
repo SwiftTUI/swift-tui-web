@@ -30,6 +30,11 @@ declare global {
       outsideSpanInk: number;
     };
     runCanvasMosaicAudit(rows: 3 | 4): number[];
+    runBlockSeamAudit(): {
+      blended: number;
+      drift: number;
+      wrongOwnership: number;
+    };
     runCanvasShadeAudit(pixelScale?: number): {
       fullDifferences: number;
       partialDifferences: number;
@@ -526,6 +531,79 @@ window.runCanvasGifAudit = async (dataBase64) => {
       pixels.push(Array.from(context.getImageData(5, 12, 1, 1).data));
     }
     return pixels;
+  } finally {
+    painter.dispose();
+  }
+};
+
+// At a fractional scale, both the rows and the columns have fractional
+// boundaries. An unaligned fill, clip or one-cell damage replay leaves
+// partially covered pixels even between two identical blocks.
+window.runBlockSeamAudit = () => {
+  const scale = window.devicePixelRatio;
+  const metrics = {
+    columns: 16,
+    rows: 8,
+    cellWidth: 9,
+    cellHeight: 19,
+    style: normalizeWebHostTerminalStyle({ theme: { background: "#000000" } }),
+  };
+  const canvas = document.createElement("canvas");
+  canvas.width = metrics.columns * metrics.cellWidth * scale;
+  canvas.height = metrics.rows * metrics.cellHeight * scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Missing 2D context for block seams");
+  const pixels = () => ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  const lines = [
+    "████████████████",
+    "████████████████",
+    "█▏█▎█▍█▌█▋█▊█▉██",
+    "█▁█▂█▃█▄█▅█▆█▇██",
+    "🭽▔▔▔▔▔▔🭾🭼▁▁▁▁▁▁🭿",
+    "█🮂█🮃█🮄█🮅█🮆█🮇█🮈█🮉",
+    "█🮊█🮋█▐█▕█▔█▀█▄██",
+    "▛▜▟▙⣿⣿▛▜▟▙⣿⣿▛▜▟▙",
+  ];
+  const frame: HostWireFrame = {
+    version: 4,
+    width: metrics.columns,
+    height: metrics.rows,
+    styles: [
+      { fg: "#ffffff", bg: "#000000" },
+      { fg: "#000000", bg: "#ffffff" },
+    ],
+    rows: lines.map((line) => Array.from(line, (glyph, x) => [x, glyph, 1, 0])),
+  };
+  const painter = new CanvasSurfacePainter();
+  painter.attach(canvas, () => {});
+  try {
+    painter.paint(metrics, frame);
+    const first = pixels();
+    let blended = 0,
+      wrongOwnership = 0;
+    for (let i = 0; i < first.length; i += 4) {
+      if (first[i] !== 0 && first[i] !== 255) blended++;
+      if (
+        i < 4 * canvas.width * Math.round(2 * metrics.cellHeight * scale) &&
+        first[i] !== 255
+      )
+        wrongOwnership++;
+    }
+    frame.rows[1][1] = [1, "█", 1, 1];
+    frame.rows[5][5] = [5, "🮃", 1, 1];
+    painter.paint(metrics, frame, {
+      textRows: [
+        [1, [[1, 2]]],
+        [5, [[5, 6]]],
+      ],
+      requiresFullTextRepaint: false,
+      requiresFullGraphicsReplay: false,
+    });
+    const incremental = pixels();
+    painter.paint(metrics, frame);
+    const full = pixels();
+    const drift = full.filter((v, i) => v !== incremental[i]).length;
+    return { blended, drift, wrongOwnership };
   } finally {
     painter.dispose();
   }

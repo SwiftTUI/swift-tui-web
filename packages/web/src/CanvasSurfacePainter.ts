@@ -213,6 +213,10 @@ export class CanvasSurfacePainter {
       globalThis.matchMedia?.("(forced-colors: active)").matches ?? false;
     const colorsChanged = forcedColors !== this.forcedColors;
     this.forcedColors = forcedColors;
+    const scale =
+      metrics.pixelScale ?? (globalThis.window?.devicePixelRatio || 1);
+    if (metrics.pixelScale === undefined)
+      metrics = { ...metrics, pixelScale: scale };
     const dirtyRegion =
       frame && !colorsChanged
         ? this.dirtyRegionForDamage(damage, frame, metrics)
@@ -223,8 +227,6 @@ export class CanvasSurfacePainter {
       return;
     }
 
-    const scale =
-      metrics.pixelScale ?? (globalThis.window?.devicePixelRatio || 1);
     context.setTransform(scale, 0, 0, scale, 0, 0);
     this.remainingNewShadeTiles =
       scale > 0 && Number.isInteger(scale)
@@ -671,9 +673,8 @@ export class CanvasSurfacePainter {
     span: number,
     style?: HostWireStyle | null,
   ): void {
-    const rectX = x * metrics.cellWidth;
-    const rectY = y * metrics.cellHeight;
-    const width = Math.max(1, span) * metrics.cellWidth;
+    const rect = cellRect(metrics, x, y, span);
+    const { x: rectX, y: rectY, width, height } = rect;
     const emphasis = style?.em ?? 0;
     const reversed = !!(emphasis & 16);
     const background = this.forcedColors
@@ -691,7 +692,7 @@ export class CanvasSurfacePainter {
     if (background) {
       context.globalAlpha = opacity;
       context.fillStyle = background;
-      context.fillRect(rectX, rectY, width, metrics.cellHeight);
+      context.fillRect(rectX, rectY, width, height);
     }
 
     if (text !== " " || style?.underline || style?.strikethrough) {
@@ -700,7 +701,7 @@ export class CanvasSurfacePainter {
       // later damage for that cell cannot erase ink outside its span.
       context.save();
       context.beginPath();
-      context.rect(rectX, rectY, width, metrics.cellHeight);
+      context.rect(rectX, rectY, width, height);
       context.clip();
       try {
         // Faint affects glyphs and decorations together, leaving the cell
@@ -715,25 +716,20 @@ export class CanvasSurfacePainter {
             rectX,
             rectY,
             width,
-            metrics.cellHeight,
+            height,
           )
         ) {
           context.fillStyle = foreground;
           context.strokeStyle = foreground;
           if (
             !canRenderGeometricGlyph(text) ||
-            !emitGlyphGeometry(context, text, {
-              x: rectX,
-              y: rectY,
-              width,
-              height: metrics.cellHeight,
-            })
+            !emitGlyphGeometry(context, text, rect, metrics.pixelScale)
           ) {
             context.font = fontForStyle(metrics.style, style);
             context.fillText(
               text,
-              rectX,
-              rectY +
+              x * metrics.cellWidth,
+              y * metrics.cellHeight +
                 Math.floor((metrics.cellHeight + metrics.style.fontSize) / 2) -
                 2,
             );
@@ -957,11 +953,18 @@ function cellRect(
   y: number,
   span: number,
 ): DirtyRect {
+  // A cell, its neighbour and a later damage clip must agree on ownership
+  // of the same backing pixel. Round both edges, never a width in isolation.
+  const scale = metrics.pixelScale ?? 1;
+  const column = metrics.cellWidth * scale;
+  const row = metrics.cellHeight * scale;
+  const left = Math.round(x * column);
+  const top = Math.round(y * row);
   return {
-    x: x * metrics.cellWidth,
-    y: y * metrics.cellHeight,
-    width: Math.max(1, span) * metrics.cellWidth,
-    height: metrics.cellHeight,
+    x: left / scale,
+    y: top / scale,
+    width: (Math.round((x + Math.max(1, span)) * column) - left) / scale,
+    height: (Math.round((y + 1) * row) - top) / scale,
   };
 }
 

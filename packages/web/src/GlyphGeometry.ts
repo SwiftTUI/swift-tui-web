@@ -175,6 +175,7 @@ export function emitGlyphGeometry(
   context: GlyphGeometrySink,
   text: string,
   rect: Rect,
+  pixelScale?: number,
 ): boolean {
   const codePoint = singleCodePoint(text);
   if (codePoint === undefined) {
@@ -184,19 +185,24 @@ export function emitGlyphGeometry(
   if (codePoint >= 0x2500 && codePoint <= 0x257f) {
     return drawBoxDrawingCodePoint(context, codePoint, rect);
   }
+  // Dithered shades retain their CSS-pixel dot pattern. Solid subcells
+  // share backing-pixel edges so adjacent rectangles have no blended seam.
+  const ink =
+    pixelScale && !(codePoint >= 0x2591 && codePoint <= 0x2593)
+      ? snappedBlocks(context, pixelScale)
+      : context;
   if (codePoint >= 0x2580 && codePoint <= 0x259f) {
-    return drawBlockElement(context, codePoint, rect);
+    return drawBlockElement(ink, codePoint, rect);
   }
   if (codePoint >= 0x2800 && codePoint <= 0x28ff) {
-    return drawMosaic(context, rect, codePoint - 0x2800, brailleBits);
+    return drawMosaic(ink, rect, codePoint - 0x2800, brailleBits);
   }
-  if (isLegacyBlock(codePoint))
-    return drawLegacyBlock(context, codePoint, rect);
+  if (isLegacyBlock(codePoint)) return drawLegacyBlock(ink, codePoint, rect);
   const mask = mosaicMasks.get(codePoint);
   if (mask === undefined) return false;
   const bits =
     codePoint >= 0x1fb00 && codePoint <= 0x1fb3b ? sextantBits : octantBits;
-  return drawMosaic(context, rect, mask, bits);
+  return drawMosaic(ink, rect, mask, bits);
 }
 
 function singleCodePoint(text: string): number | undefined {
@@ -515,6 +521,25 @@ function drawArc(context: GlyphGeometrySink, rect: Rect, corner: Corner): void {
   context.stroke();
 }
 
+type BlockSink = Pick<GlyphGeometrySink, "fillRect">;
+
+function snappedBlocks(context: BlockSink, scale: number): BlockSink {
+  return {
+    fillRect(x, y, width, height) {
+      const left = Math.round(x * scale);
+      const top = Math.round(y * scale);
+      const right = Math.round((x + width) * scale);
+      const bottom = Math.round((y + height) * scale);
+      context.fillRect(
+        left / scale,
+        top / scale,
+        (right - left) / scale,
+        (bottom - top) / scale,
+      );
+    },
+  };
+}
+
 function isLegacyBlock(codePoint: number): boolean {
   return (
     (codePoint >= 0x1fb7c && codePoint <= 0x1fb7f) ||
@@ -527,7 +552,7 @@ function isLegacyBlock(codePoint: number): boolean {
 const complementaryEighths = [2, 3, 5, 6, 7] as const;
 
 function drawLegacyBlock(
-  context: GlyphGeometrySink,
+  context: BlockSink,
   codePoint: number,
   rect: Rect,
 ): boolean {
@@ -561,7 +586,7 @@ function drawLegacyBlock(
 }
 
 function drawBlockElement(
-  context: GlyphGeometrySink,
+  context: BlockSink,
   codePoint: number,
   rect: Rect,
 ): boolean {
@@ -690,7 +715,7 @@ function drawBlockElement(
 }
 
 function fillQuadrants(
-  context: GlyphGeometrySink,
+  context: BlockSink,
   rect: Rect,
   quadrants: Corner[],
 ): void {
@@ -720,7 +745,7 @@ function fillQuadrants(
 }
 
 function drawShade(
-  context: GlyphGeometrySink,
+  context: BlockSink,
   rect: Rect,
   density: "light" | "medium" | "dark",
 ): void {
@@ -794,7 +819,7 @@ const octantBits = [1, 2, 4, 8, 16, 32, 64, 128];
 const sextantBits = octantBits.slice(0, 6);
 
 function drawMosaic(
-  context: GlyphGeometrySink,
+  context: BlockSink,
   rect: Rect,
   mask: number,
   bits: readonly number[],

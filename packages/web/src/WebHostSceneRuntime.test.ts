@@ -2108,9 +2108,10 @@ test("runtime draws box and block elements procedurally instead of as font glyph
     expect(boxFills).toContainEqual({
       type: "fillRect",
       x: 20,
-      y: 13.5,
+      // The shared edge of an odd-height cell belongs to its upper half.
+      y: 14,
       width: 10,
-      height: 13.5,
+      height: 13,
       fillStyle: "#EBB33CFF",
       globalAlpha: 1,
     });

@@ -187,6 +187,8 @@ Each scene draws cells, box glyphs, decorations and images on a 2D canvas.
 The painter draws box lines, blocks, braille, sextants (2×3), octants
 (2×4), upper and right eighth blocks and hairline corners directly from
 their geometry. These glyphs need no installed font.
+Adjacent cells and solid block subdivisions share device-pixel boundaries,
+including at fractional display scales.
 Full and incremental paints clip ink to each declared span so a changed
 cell leaves no stale pixels in its neighbors. Oversized fallback glyphs keep
 their font size and may be clipped. Choose a font whose fallback metrics
