@@ -674,7 +674,8 @@ export class CanvasSurfacePainter {
     const rectX = x * metrics.cellWidth;
     const rectY = y * metrics.cellHeight;
     const width = Math.max(1, span) * metrics.cellWidth;
-    const reversed = !!((style?.em ?? 0) & 16);
+    const emphasis = style?.em ?? 0;
+    const reversed = !!(emphasis & 16);
     const background = this.forcedColors
       ? reversed
         ? "CanvasText"
@@ -702,7 +703,9 @@ export class CanvasSurfacePainter {
       context.rect(rectX, rectY, width, metrics.cellHeight);
       context.clip();
       try {
-        context.globalAlpha = opacity;
+        // Faint affects glyphs and decorations together, leaving the cell
+        // background at its original opacity. Blink stays steady on Canvas.
+        context.globalAlpha = emphasis & 4 ? opacity * 0.5 : opacity;
         if (
           text !== " " &&
           !this.drawShadeTile(

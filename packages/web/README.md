@@ -191,6 +191,12 @@ cell leaves no stale pixels in its neighbors. Oversized fallback glyphs keep
 their font size and may be clipped. Choose a font whose fallback metrics
 fit the grid.
 
+On both WebSocket and WASI scenes, Canvas draws faint text (`em & 4`) at
+half the usual foreground alpha. This applies to font glyphs, geometric
+glyphs and text decorations. The cell background keeps its own opacity.
+Canvas deliberately ignores blink (`em & 8`) so text stays visible and
+the browser never introduces flashing on its own.
+
 ### Keyboard and pointer input
 
 Ctrl/Command+wheel (including a trackpad pinch, which

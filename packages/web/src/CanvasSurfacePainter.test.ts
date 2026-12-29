@@ -13,6 +13,53 @@ import {
 import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import { normalizeWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
+test("faint halves the ink alpha on full and partial paints while blink stays steady", () => {
+  const context = new RecordingCanvasContext();
+  const painter = new CanvasSurfacePainter();
+  painter.attach(fakeCanvas(context), () => {});
+  const frame: HostWireFrame = {
+    version: 4,
+    width: 4,
+    height: 2,
+    styles: [
+      { em: 4 },
+      {
+        em: 4 | 1,
+        opacity: 0.5,
+        bg: "#123456",
+        underline: { pattern: "solid" },
+      },
+      { em: 8 },
+    ],
+    rows: [
+      [
+        [0, "F", 1, 0],
+        [1, "B", 1, 1],
+        [2, "█", 1, 0],
+        [3, "X", 1, 2],
+      ],
+      [],
+    ],
+  };
+  painter.paint(metrics, frame);
+  expect(context.textOpacities).toEqual([0.5, 0.25, 1]);
+  // Surface, cell background, underline, full block.
+  expect(context.fillOpacities).toEqual([1, 0.5, 0.25, 0.5]);
+  expect(context.globalAlpha).toBe(1);
+
+  context.textOpacities.length = 0;
+  context.fillOpacities.length = 0;
+  painter.paint(metrics, frame, {
+    textRows: [[0, [[1, 2]]]],
+    requiresFullTextRepaint: false,
+    requiresFullGraphicsReplay: false,
+  });
+  expect(context.textOpacities).toEqual([0.25]);
+  expect(context.fillOpacities).toEqual([1, 0.5, 0.25]);
+  expect(context.globalAlpha).toBe(1);
+  painter.dispose();
+});
+
 test("Canvas bounds new shade tiles per paint and reuses them only at integer scales", () => {
   const original = globalThis.OffscreenCanvas;
   class Tile {
@@ -557,6 +604,8 @@ class RecordingCanvasContext {
   globalAlpha = 1;
   readonly drawnImages: CanvasImageSource[] = [];
   readonly drawnImageOpacities: number[] = [];
+  readonly textOpacities: number[] = [];
+  readonly fillOpacities: number[] = [];
   readonly textColors: (string | CanvasGradient | CanvasPattern)[] = [];
   readonly fillColors: (string | CanvasGradient | CanvasPattern)[] = [];
 
@@ -564,9 +613,11 @@ class RecordingCanvasContext {
   clearRect(): void {}
   fillRect(): void {
     this.fillColors.push(this.fillStyle);
+    this.fillOpacities.push(this.globalAlpha);
   }
   fillText(): void {
     this.textColors.push(this.fillStyle);
+    this.textOpacities.push(this.globalAlpha);
   }
   save(): void {}
   beginPath(): void {}
