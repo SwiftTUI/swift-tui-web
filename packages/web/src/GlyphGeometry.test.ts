@@ -58,6 +58,11 @@ test("mosaic geometry does not claim neighboring symbols or grapheme sequences",
     "\u{1faff}",
     "\u{1fb3c}",
     "\u{1cea1}",
+    "\u{1fb7b}",
+    "\u{1fb80}",
+    "\u{1fb81}",
+    "\u{1fb8c}",
+    "\u{1fb7d}\ufe0f",
     "\u{1fb00}\ufe0f",
     "\u{1cd00}A",
   ]) {
@@ -74,3 +79,57 @@ test("braille preserves its dot numbering on the shared mosaic grid", () => {
   expect(coverage("\u2800", 4)).toBe(0);
   expect(coverage("⣿", 4)).toBe(255);
 });
+
+// Unicode names read on an 8×8 grid. Check every square, including that
+// a translucent corner never paints the intersection a second time.
+for (const [codePoint, name, filled] of [
+  [0x1fb7c, "left and lower one eighth", (x, y) => x === 0 || y === 7],
+  [0x1fb7d, "left and upper one eighth", (x, y) => x === 0 || y === 0],
+  [0x1fb7e, "right and upper one eighth", (x, y) => x === 7 || y === 0],
+  [0x1fb7f, "right and lower one eighth", (x, y) => x === 7 || y === 7],
+  [0x1fb82, "upper one quarter", (_, y) => y < 2],
+  [0x1fb83, "upper three eighths", (_, y) => y < 3],
+  [0x1fb84, "upper five eighths", (_, y) => y < 5],
+  [0x1fb85, "upper three quarters", (_, y) => y < 6],
+  [0x1fb86, "upper seven eighths", (_, y) => y < 7],
+  [0x1fb87, "right one quarter", (x) => x >= 6],
+  [0x1fb88, "right three eighths", (x) => x >= 5],
+  [0x1fb89, "right five eighths", (x) => x >= 3],
+  [0x1fb8a, "right three quarters", (x) => x >= 2],
+  [0x1fb8b, "right seven eighths", (x) => x >= 1],
+] satisfies [number, string, (x: number, y: number) => boolean][]) {
+  test(`U+${codePoint.toString(16)} ${name} block`, () => {
+    const glyph = String.fromCodePoint(codePoint);
+    const rect = { x: 7, y: 11, width: 24, height: 40 };
+    const painted = new Uint8Array(64);
+    const sink: GlyphGeometrySink = {
+      lineWidth: 1,
+      lineCap: "butt",
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      bezierCurveTo() {},
+      setLineDash() {},
+      stroke() {},
+      fillRect(x, y, w, h) {
+        const startX = (x - rect.x) / 3;
+        const startY = (y - rect.y) / 5;
+        expect([startX, startY, w / 3, h / 5].every(Number.isInteger)).toBe(
+          true,
+        );
+        for (let j = startY; j < startY + h / 5; j++)
+          for (let i = startX; i < startX + w / 3; i++) {
+            expect(i >= 0 && i < 8 && j >= 0 && j < 8).toBe(true);
+            const index = j * 8 + i;
+            painted[index] = (painted[index] ?? 0) + 1;
+          }
+      },
+    };
+    expect(canRenderGeometricGlyph(glyph)).toBe(true);
+    expect(emitGlyphGeometry(sink, glyph, rect)).toBe(true);
+    for (let j = 0; j < 8; j++)
+      for (let i = 0; i < 8; i++) {
+        expect(painted[8 * j + i]).toBe(Number(filled(i, j)));
+      }
+  });
+}

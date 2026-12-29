@@ -166,6 +166,7 @@ export function canRenderGeometricGlyph(text: string): boolean {
   return (
     (codePoint >= 0x2500 && codePoint <= 0x259f) ||
     (codePoint >= 0x2800 && codePoint <= 0x28ff) ||
+    isLegacyBlock(codePoint) ||
     (codePoint >= 0x1cd00 && mosaicMasks.has(codePoint))
   );
 }
@@ -189,6 +190,8 @@ export function emitGlyphGeometry(
   if (codePoint >= 0x2800 && codePoint <= 0x28ff) {
     return drawMosaic(context, rect, codePoint - 0x2800, brailleBits);
   }
+  if (isLegacyBlock(codePoint))
+    return drawLegacyBlock(context, codePoint, rect);
   const mask = mosaicMasks.get(codePoint);
   if (mask === undefined) return false;
   const bits =
@@ -510,6 +513,51 @@ function drawArc(context: GlyphGeometrySink, rect: Rect, corner: Corner): void {
   }
 
   context.stroke();
+}
+
+function isLegacyBlock(codePoint: number): boolean {
+  return (
+    (codePoint >= 0x1fb7c && codePoint <= 0x1fb7f) ||
+    (codePoint >= 0x1fb82 && codePoint <= 0x1fb8b)
+  );
+}
+
+// The upper and right ladders skip the eighth and half already present
+// in Block Elements. A quarter and three quarters are also octant masks.
+const complementaryEighths = [2, 3, 5, 6, 7] as const;
+
+function drawLegacyBlock(
+  context: GlyphGeometrySink,
+  codePoint: number,
+  rect: Rect,
+): boolean {
+  const { x, y, width, height } = rect;
+  if (codePoint < 0x1fb80) {
+    // End the vertical run at the horizontal run so faint or translucent
+    // ink contributes exactly once at the corner.
+    const left = codePoint <= 0x1fb7d;
+    const top = codePoint === 0x1fb7d || codePoint === 0x1fb7e;
+    const dx = width / 8;
+    const dy = height / 8;
+    context.fillRect(x, top ? y : y + height - dy, width, dy);
+    context.fillRect(
+      left ? x : x + width - dx,
+      top ? y + dy : y,
+      dx,
+      height - dy,
+    );
+    return true;
+  }
+  const upper = codePoint < 0x1fb87;
+  const count = complementaryEighths[codePoint - (upper ? 0x1fb82 : 0x1fb87)];
+  if (count === undefined) return false;
+  if (upper) {
+    context.fillRect(x, y, width, (height * count) / 8);
+  } else {
+    const extent = (width * count) / 8;
+    context.fillRect(x + width - extent, y, extent, height);
+  }
+  return true;
 }
 
 function drawBlockElement(
