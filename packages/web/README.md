@@ -184,6 +184,8 @@ native app whose settings belong to the server process.
 ## Canvas rendering
 
 Each scene draws cells, box glyphs, decorations and images on a 2D canvas.
+The painter draws box lines, blocks, braille, sextants (2×3) and octants
+(2×4) directly from their geometry, so they need no installed font.
 Full and incremental paints clip ink to each declared span so a changed
 cell leaves no stale pixels in its neighbors. Oversized fallback glyphs keep
 their font size and may be clipped. Choose a font whose fallback metrics

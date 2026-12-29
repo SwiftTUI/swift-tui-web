@@ -8,6 +8,7 @@ import type {
   HostWireImage,
 } from "../src/HostWireTransport.ts";
 import { normalizeWebHostTerminalStyle } from "../src/WebHostTerminalStyle.ts";
+import { glyphsByMask } from "../test-support/MosaicGlyphs.ts";
 
 export interface CanvasDamageResult {
   incremental: number[];
@@ -28,6 +29,7 @@ declare global {
       full: number[];
       outsideSpanInk: number;
     };
+    runCanvasMosaicAudit(rows: 3 | 4): number[];
     runCanvasShadeAudit(pixelScale?: number): {
       fullDifferences: number;
       partialDifferences: number;
@@ -41,6 +43,56 @@ declare global {
     };
   }
 }
+
+// Paint each mask at the column with that number. Compare every backing
+// pixel with the corresponding bit, including the blank and unified blocks.
+window.runCanvasMosaicAudit = (rows) => {
+  const glyphs = glyphsByMask(rows);
+  const scale = window.devicePixelRatio;
+  const metrics = {
+    columns: glyphs.length,
+    rows: 1,
+    cellWidth: 10,
+    cellHeight: 24,
+    style: normalizeWebHostTerminalStyle(),
+  };
+  const canvas = document.createElement("canvas");
+  canvas.width = metrics.cellWidth * glyphs.length * scale;
+  canvas.height = metrics.cellHeight * scale;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("No 2D context for the mosaic audit");
+  context.fillText = (text) => {
+    throw new Error(
+      `Unexpected font fallback for ${text.codePointAt(0)?.toString(16)}`,
+    );
+  };
+  const painter = new CanvasSurfacePainter();
+  painter.attach(canvas, () => {});
+  try {
+    painter.paint(metrics, {
+      version: 4,
+      width: glyphs.length,
+      height: 1,
+      styles: [{ fg: "#ffffff", bg: "#000000" }],
+      rows: [glyphs.map((glyph, x) => [x, glyph, 1, 0])],
+    });
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+    const width = metrics.cellWidth * scale;
+    const mismatches = new Set<number>();
+    for (let y = 0; y < canvas.height; y++) {
+      const row = Math.floor((y * rows) / canvas.height);
+      for (let x = 0; x < canvas.width; x++) {
+        const mask = Math.floor(x / width);
+        const col = x % width < width / 2 ? 0 : 1;
+        const expected = mask & (1 << (2 * row + col)) ? 255 : 0;
+        if (data[(y * canvas.width + x) * 4] !== expected) mismatches.add(mask);
+      }
+    }
+    return [...mismatches];
+  } finally {
+    painter.dispose();
+  }
+};
 
 window.runCanvasShadeAudit = (pixelScale) => {
   const scale = pixelScale ?? window.devicePixelRatio;

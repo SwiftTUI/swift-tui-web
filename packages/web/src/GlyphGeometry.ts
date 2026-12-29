@@ -165,7 +165,8 @@ export function canRenderGeometricGlyph(text: string): boolean {
   }
   return (
     (codePoint >= 0x2500 && codePoint <= 0x259f) ||
-    (codePoint >= 0x2800 && codePoint <= 0x28ff)
+    (codePoint >= 0x2800 && codePoint <= 0x28ff) ||
+    (codePoint >= 0x1cd00 && mosaicMasks.has(codePoint))
   );
 }
 
@@ -186,9 +187,13 @@ export function emitGlyphGeometry(
     return drawBlockElement(context, codePoint, rect);
   }
   if (codePoint >= 0x2800 && codePoint <= 0x28ff) {
-    return drawBraille(context, codePoint, rect);
+    return drawMosaic(context, rect, codePoint - 0x2800, brailleBits);
   }
-  return false;
+  const mask = mosaicMasks.get(codePoint);
+  if (mask === undefined) return false;
+  const bits =
+    codePoint >= 0x1fb00 && codePoint <= 0x1fb3b ? sextantBits : octantBits;
+  return drawMosaic(context, rect, mask, bits);
 }
 
 function singleCodePoint(text: string): number | undefined {
@@ -698,47 +703,65 @@ function drawShade(
   }
 }
 
-// Bit -> (column, row) layout for the 2x4 braille mosaic. Mirrors
-// `BrailleCell.bit(x:y:)` in `Sources/Core/BrailleCanvas.swift` so that
-// every glyph emitted by `BrailleCanvas` round-trips visually. Each set
-// bit fills its sub-cell rectangle solid (rather than drawing a font-style
-// dot) so that adjacent set bits — both within and across cells — connect
-// without visible mid-fill spacing, and a fully-set mask renders identical
-// to U+2588 FULL BLOCK.
-const brailleSubpixels: ReadonlyArray<
-  readonly [bit: number, col: number, row: number]
-> = [
-  [0x01, 0, 0],
-  [0x08, 1, 0],
-  [0x02, 0, 1],
-  [0x10, 1, 1],
-  [0x04, 0, 2],
-  [0x20, 1, 2],
-  [0x40, 0, 3],
-  [0x80, 1, 3],
-];
+// Unicode assigns the dedicated sextants and octants in increasing mask
+// order, skipping patterns already encoded by other block characters.
+const mosaicMasks = buildMosaicMasks();
 
-function drawBraille(
-  context: GlyphGeometrySink,
-  codePoint: number,
-  rect: Rect,
-): boolean {
-  const mask = codePoint - 0x2800;
-  if (mask === 0) {
-    // U+2800 (BRAILLE PATTERN BLANK) renders as whitespace.
-    return true;
+function buildMosaicMasks(): Map<number, number> {
+  // Eight octants reuse characters outside the Block Elements range.
+  const masks = new Map([
+    [0x1cea8, 0x01], // upper left and right
+    [0x1ceab, 0x02],
+    [0x1fb82, 0x03], // upper quarter
+    [0x1fbe6, 0x14], // middle left and right
+    [0x1fbe7, 0x28],
+    [0x1fb85, 0x3f], // upper three quarters
+    [0x1cea3, 0x40], // lower left and right
+    [0x1cea0, 0x80],
+  ]);
+  // U+2582 and U+2586 cover the lower quarter and lower three quarters.
+  const unifiedOctants = new Set([...masks.values(), 0xc0, 0xfc]);
+  // The 16 quadrant combinations, including space and full block. Each
+  // half has two identical rows (empty, left, right or both).
+  const halves = [0x00, 0x05, 0x0a, 0x0f];
+  for (const top of halves) {
+    for (const bottom of halves) unifiedOctants.add(top | (bottom << 4));
   }
+  let octant = 0x1cd00;
+  for (let mask = 0; mask < 256; mask++) {
+    if (!unifiedOctants.has(mask)) masks.set(octant++, mask);
+  }
+  let sextant = 0x1fb00;
+  for (let mask = 1; mask < 63; mask++) {
+    // The two vertical halves already have block glyphs.
+    if (mask !== 0x15 && mask !== 0x2a) masks.set(sextant++, mask);
+  }
+  return masks;
+}
 
-  const cellWidth = rect.width / 2;
-  const rowHeight = rect.height / 4;
+// Bits in drawing order, left to right and then top to bottom. Braille
+// numbers the first six dots by column. Block mosaics number them by row.
+const brailleBits = [1, 8, 2, 16, 4, 32, 64, 128];
+const octantBits = [1, 2, 4, 8, 16, 32, 64, 128];
+const sextantBits = octantBits.slice(0, 6);
 
-  for (const [bit, col, row] of brailleSubpixels) {
-    if ((mask & bit) === 0) {
-      continue;
+function drawMosaic(
+  context: GlyphGeometrySink,
+  rect: Rect,
+  mask: number,
+  bits: readonly number[],
+): boolean {
+  if (mask === 0) return true; // U+2800 BRAILLE PATTERN BLANK
+  const width = rect.width / 2;
+  const height = rect.height / (bits.length / 2);
+  let index = 0;
+  for (const bit of bits) {
+    if ((mask & bit) !== 0) {
+      const x = rect.x + (index % 2) * width;
+      const y = rect.y + Math.floor(index / 2) * height;
+      context.fillRect(x, y, width, height);
     }
-    const x = rect.x + col * cellWidth;
-    const y = rect.y + row * rowHeight;
-    context.fillRect(x, y, cellWidth, rowHeight);
+    index++;
   }
   return true;
 }

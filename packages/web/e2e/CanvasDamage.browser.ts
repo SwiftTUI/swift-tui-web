@@ -4,6 +4,20 @@ import type {} from "./canvas-damage.fixture.ts";
 for (const scale of [1, 2]) {
   test.describe(`Canvas damage at device scale ${scale}`, () => {
     test.use({ deviceScaleFactor: scale });
+    test("sextant and octant mosaics fill every mask without a font", async ({
+      page,
+    }) => {
+      await page.goto("/health");
+      await page.addScriptTag({ url: "/canvas-damage.js", type: "module" });
+      await page.waitForFunction(() => !!window.runCanvasMosaicAudit);
+      for (const rows of [3, 4] as const) {
+        const mismatches = await page.evaluate(
+          (rows) => window.runCanvasMosaicAudit(rows),
+          rows,
+        );
+        expect(mismatches).toEqual([]);
+      }
+    });
     test("shade tiles match individual dots on full and clipped repaints", async ({
       page,
     }) => {
