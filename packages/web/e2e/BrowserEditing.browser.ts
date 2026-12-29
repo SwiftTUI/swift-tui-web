@@ -721,6 +721,93 @@ test.describe("Negotiated browser editing", () => {
     );
   }
 
+  for (const result of ["accepted", "outOfScope"] as const) {
+    test(`assistive-only editing waits for a focus grant (${result})`, async ({
+      page,
+    }) => {
+      const field: HostWireAccessibilityNode = {
+        ...node,
+        role: "textField",
+        id: "child",
+        label: "Child input",
+        actionTarget: "child:2",
+        rect: [0, 6, 24, 1],
+        isFocused: false,
+        isAccessibilityFocused: true,
+      };
+      const show = (requestID?: string) =>
+        page.evaluate(
+          ({ node, binding, field, result, requestID }) => {
+            const target = field.actionTarget;
+            if (!target)
+              throw new Error("The child input needs an action target");
+            window.accessibilityActions.present(
+              [node, field],
+              requestID ? { requestID, target, result } : undefined,
+              undefined,
+              { generation: "11", target },
+              undefined,
+              requestID && result === "accepted"
+                ? { ...binding, target, generation: "4", editor: "textField" }
+                : binding,
+            );
+          },
+          { node, binding, field, result, requestID },
+        );
+      await show();
+      const input = page.getByRole("textbox", { name: "Child input" });
+      await expect(input).toBeFocused();
+      await input.fill("hello界");
+      await show();
+      expect(await inputs(page)).toEqual([]);
+      const records = await page.evaluate(
+        () => window.accessibilityActions.records,
+      );
+      const focus = records.filter((line) => line.endsWith(":child%3A2:focus"));
+      expect(focus).toHaveLength(1);
+      expect(records.some((line) => /:(editText|setValue):/.test(line))).toBe(
+        false,
+      );
+      const requestID = focus[0]?.split(":")[1];
+      expect(requestID).toBeTruthy();
+      await show(requestID);
+      if (result === "accepted") {
+        expect(await inputs(page)).toMatchObject([
+          { target: "child:2", generation: "4", replacement: "hello界" },
+        ]);
+      } else {
+        expect(await inputs(page)).toEqual([]);
+        await expect(input).toHaveValue("");
+      }
+    });
+  }
+
+  test("assistive focus on the granted editor never reissues focus", async ({
+    page,
+  }) => {
+    await page.evaluate(
+      ({ node, binding }) => {
+        window.accessibilityActions.records.length = 0;
+        window.accessibilityActions.present(
+          [{ ...node, isAccessibilityFocused: true }],
+          undefined,
+          undefined,
+          { generation: "1", target: node.actionTarget },
+          undefined,
+          binding,
+        );
+      },
+      { node, binding },
+    );
+    await page.keyboard.type("z");
+    expect(await inputs(page)).toMatchObject([
+      { target: "notes:1", replacement: "z" },
+    ]);
+    expect(
+      await page.evaluate(() => window.accessibilityActions.records),
+    ).toEqual([]);
+  });
+
   test("typing immediately after Tab follows the confirmed overwrite caret", async ({
     page,
   }) => {

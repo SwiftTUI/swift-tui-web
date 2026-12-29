@@ -155,18 +155,23 @@ export class AccessibilityTreeMounter {
     );
   }
 
-  private focusControl(node: HostWireAccessibilityNode): void {
+  private focusControl(
+    node: HostWireAccessibilityNode,
+    editing?: BrowserEditingSession,
+  ): void {
     const element = this.nodesById.get(node.id);
     if (!element || !node.actionTarget) return;
     element.focus({ preventScroll: true });
     if (this.presenting && node.actions?.includes("focus")) {
-      const requestID = this.requests.issue(node.actionTarget);
+      const target = node.actionTarget;
+      const requestID = this.requests.issue(target);
+      if (this.pendingFocus) this.requests.cancel(this.pendingFocus.requestID);
       this.pendingFocus = { id: node.id, requestID };
-      this.sendAction?.(
-        node.actionTarget,
-        { action: "focus" },
-        String(requestID),
-      );
+      const send = () =>
+        this.sendAction?.(target, { action: "focus" }, String(requestID));
+      if (editing)
+        editing.controlAction(node, "focus", String(requestID), send);
+      else send();
     }
   }
 
@@ -502,7 +507,22 @@ export class AccessibilityTreeMounter {
         (node) => node.actionTarget === assistiveRequest.target,
       );
       if (assistiveRequest.target !== undefined && target) {
-        this.nodesById.get(target.id)?.focus({ preventScroll: true });
+        // A native focus event during presentation does not echo back to
+        // Swift. An assistive editor may have no visual keyboard region, so
+        // request its versioned editing grant and queue early input behind it.
+        if (
+          this.editing?.negotiated &&
+          target.isAccessibilityFocused &&
+          !target.isFocused &&
+          !this.editing.matches(target.actionTarget) &&
+          this.pendingFocus?.id !== target.id &&
+          target.isEnabled !== false &&
+          (target.role === "textField" ||
+            target.role === "secureField" ||
+            target.role === "textEditor")
+        )
+          this.focusControl(target, this.editing);
+        else this.nodesById.get(target.id)?.focus({ preventScroll: true });
       } else if (
         assistiveRequest.target === undefined &&
         this.element.contains(document.activeElement)
