@@ -1,8 +1,8 @@
 {
-  "number": 23,
-  "sources": "53adc5928abb243738ea9e7d36b40290c1309ad221fe3c1b9ca7396b2375d12d",
+  "number": 24,
+  "sources": "b4083f7327ad022d7d6be359ed2e0bc4ea1546a720737fabbf315c38bfbe2564",
   "archives": {
-    "swifttui-web-1.0.0-dev.23.tgz": "a5500180bb73cd679af7e51b6213c1ddfeeeaab334fe856637fd053dc03df9d9",
-    "swifttui-build-1.0.0-dev.23.tgz": "2928742f28be090b8f98dee3b9c224c79dae572afd393fabde911b0ce082472c"
+    "swifttui-web-1.0.0-dev.24.tgz": "561e6e07eaec55ef5856938239217d13fe00b0d39d6bb666f3d8938137b23589",
+    "swifttui-build-1.0.0-dev.24.tgz": "661d7b1989ad053a5ae72e091466ae283cae8d976aade78d670f75b3d5834f26"
   }
 }
