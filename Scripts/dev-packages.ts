@@ -15,8 +15,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const names = ["web", "build"];
-const base =
-  "https://raw.githubusercontent.com/SwiftTUI/swift-tui-web/1.0.0-dev/dev-packages";
 const filename = (name: string, number: number) =>
   `swifttui-${name}-1.0.0-dev.${number}.tgz`;
 const hash = (file: string) =>
@@ -98,9 +96,15 @@ export function pack(root: string, number: number) {
       pkg.version = `1.0.0-dev.${number}`;
       pkg.private = true;
       delete pkg.publishConfig;
-      if (name === "build")
-        pkg.dependencies["@swifttui/web"] =
-          `${base}/${filename("web", number)}`;
+      if (name === "build") {
+        // The consumer supplies the matching runtime, whether both archives
+        // come from a checkout or from an immutable commit URL.
+        delete pkg.dependencies["@swifttui/web"];
+        pkg.peerDependencies = {
+          ...pkg.peerDependencies,
+          "@swifttui/web": pkg.version,
+        };
+      }
       save(join(cwd, "package.json"), pkg);
       for (const file of [...pkg.files, "README.md", "LICENSE"])
         cpSync(join(src, file), join(cwd, file), { recursive: true });

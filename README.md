@@ -44,13 +44,26 @@ browser-safe runtime. Thus, any bundler can import the runtime.
 **Run the demo:** a live SwiftTUI app compiled to `wasm32-wasi` and mounted via
 `@swifttui/web` runs at <https://swifttui.sh/webexample>. The reference template
 that produces it is
-[`swift-tui-counter-demo/WebExample`](https://github.com/SwiftTUI/swift-tui-counter-demo/tree/1.0.0-dev/WebExample).
+[`swift-tui-counter-demo/WebExample`](https://github.com/SwiftTUI/swift-tui-counter-demo/tree/main/WebExample).
 
-## Development branch
+## Development archives
 
-The counter demo on `1.0.0-dev` downloads both packages from `dev-packages/`
-on this branch. They support wire version 4. The release instructions below
-apply to released packages.
+The [counter demo](https://github.com/SwiftTUI/swift-tui-counter-demo/blob/main/WebExample/package.json)
+selects two archives from `dev-packages/` at one immutable commit. These
+packages support wire version 4.
+
+Starting with `1.0.0-dev.22`, the development build package requires the
+matching runtime version as a peer. Install both archives in the same app.
+For example, from a project next to this checkout, run
+
+```bash
+bun add ../swift-tui-web/dev-packages/swifttui-web-1.0.0-dev.22.tgz \
+        ../swift-tui-web/dev-packages/swifttui-build-1.0.0-dev.22.tgz
+```
+
+You can also use `npm install` with the same paths or use two URLs pinned to
+the same commit. A runtime-only app can install just the web archive.
+The published npm build package still installs its runtime dependency.
 
 After changing package sources, run `bun install --frozen-lockfile` and
 `bun run pack:dev N` with a greater integer than the one in
@@ -121,7 +134,7 @@ cross-repo fixture-corpus contract live in
 
 - **Read the DocC:** project site and live API reference at <https://swifttui.sh/docs/documentation/>
 - **The framework:** [`SwiftTUI/swift-tui`](https://github.com/SwiftTUI/swift-tui) covers the authoring API, products, and the full platform matrix
-- **Terminal apps** use the default [`SwiftTUI` import](https://github.com/SwiftTUI/swift-tui/tree/1.0.0-dev).
+- **Terminal apps** use the default [`SwiftTUI` import](https://github.com/SwiftTUI/swift-tui/tree/main).
 - **Questions and issues:** <https://github.com/SwiftTUI/swift-tui-web/issues>
 
 ## License
