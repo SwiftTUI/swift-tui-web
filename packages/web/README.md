@@ -199,6 +199,16 @@ the browser never introduces flashing on its own.
 
 ### Keyboard and pointer input
 
+Set `wheelMode` on `WebHostSceneRuntimeOptions` to control wheel scrolling.
+The default, `"chain"`, scrolls a region under the pointer while it can move
+in that direction, then lets the page scroll. Use `"capture"` for a full-screen
+app that handles every wheel over its grid, or `"passive"` to leave all
+scrolling to the page.
+
+The 1.0 development line drops the 0.x option `captureWheelInput` starting
+with archive `1.0.0-dev.21`. Replace `true` with `wheelMode: "capture"` and
+`false` with `wheelMode: "passive"`. An omitted option still means `"chain"`.
+
 Ctrl/Command+wheel (including a trackpad pinch, which
 browsers deliver as Ctrl+wheel) is left for browser zoom in every wheel mode.
 The page advertises `editingInputV2` on each socket connection or at WASI

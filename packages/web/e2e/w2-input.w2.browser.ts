@@ -4,6 +4,7 @@
 // coalescing rules. Both findings (w2s021, STUI-1191; w2s028, STUI-1190) are
 // repaired, so every assertion here is ordinary.
 import { expect, type Frame, type Page, test } from "@playwright/test";
+import type { WheelMode } from "../dist/index.js";
 import type { HostWireAccessibilityNode } from "./w2-adversarial.fixture.ts";
 
 // UI Events WheelEvent.deltaMode values (the test runner has no DOM globals).
@@ -796,6 +797,7 @@ type ChainPhase = "pending" | "headroom" | "edge" | "none" | "drag" | "fits";
 async function embeddedChainScene(
   page: Page,
   phase: ChainPhase,
+  wheelMode?: WheelMode,
 ): Promise<{ child: Frame; x: number; y: number }> {
   await page.goto("/scroll-chain-host");
   const handle = await page.locator("iframe").elementHandle();
@@ -806,9 +808,11 @@ async function embeddedChainScene(
   );
   await child.addScriptTag({ url: "/w2-adversarial.js", type: "module" });
   await child.waitForFunction(() => !!window.__w2);
-  const point = await child.evaluate(async (phase) => {
+  const config = { phase, wheelMode };
+  const point = await child.evaluate(async (options) => {
+    const { phase, wheelMode } = options;
     const id = await window.__w2.create({
-      wheelMode: "chain",
+      wheelMode,
       mountWidth: 640,
       mountHeight: 360,
     });
@@ -889,7 +893,7 @@ async function embeddedChainScene(
     }
     const rect = terminal.getBoundingClientRect();
     return { x: rect.left + 10, y: rect.top + 10 };
-  }, phase);
+  }, config);
   if (phase !== "pending")
     // Producer-owned presentation signal: the runtime painted the requested
     // geometry and cleared its geometry wait (WebHostSceneRuntime.paint).
@@ -937,7 +941,26 @@ async function outerScrollAfterFrames(page: Page): Promise<number> {
   });
 }
 
-test("embedded chain headroom keeps a real wheel once its geometry is presented (wave2web-r17)", async ({
+test("passive mode lets the page scroll even over a region with headroom", async ({
+  page,
+}) => {
+  const scene = await embeddedChainScene(page, "headroom", "passive");
+  expect(await realWheel(page, scene)).toEqual({
+    prevented: false,
+    records: 0,
+  });
+  await page.waitForFunction(() => window.scrollY > 0);
+});
+
+test("capture mode keeps a real wheel even without a scroll region", async ({
+  page,
+}) => {
+  const scene = await embeddedChainScene(page, "none", "capture");
+  expect(await realWheel(page, scene)).toEqual({ prevented: true, records: 1 });
+  expect(await outerScrollAfterFrames(page)).toBe(0);
+});
+
+test("default chain mode keeps a real wheel once headroom is presented (wave2web-r17)", async ({
   page,
 }) => {
   const scene = await embeddedChainScene(page, "headroom");

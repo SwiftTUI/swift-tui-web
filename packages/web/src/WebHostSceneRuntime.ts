@@ -136,16 +136,8 @@ export interface WebHostSceneRuntimeOptions {
    * deliver as Ctrl+wheel) is left to the browser for zoom. A forwarded wheel
    * reaches the app as whole terminal cells of the presented pitch, at most 16
    * per axis per event; sub-cell travel carries to the next wheel.
-   *
-   * Takes precedence over the legacy `captureWheelInput` flag.
    */
   wheelMode?: WheelMode;
-  /**
-   * Legacy boolean wheel gate. `true` → `"capture"`, `false` → `"passive"`.
-   * Prefer `wheelMode`. Ignored when `wheelMode` is set. When neither is set the
-   * mode defaults to `"chain"`.
-   */
-  captureWheelInput?: boolean;
   /**
    * Called when the user clicks a hyperlink cell (a click is a pointer-down
    * and pointer-up over the same link target). When unset, `http(s)` targets
@@ -195,19 +187,6 @@ export type WheelMode = "capture" | "chain" | "passive";
  *   normally should not.
  */
 export type WebHostSceneFrameMode = "fill" | "resizable";
-
-/**
- * Resolves the legacy `captureWheelInput` flag to a {@link WheelMode}. When the
- * flag is unset the mode defaults to `"chain"`, so embeds never trap a visitor
- * who is merely scrolling past the view; `true` maps to `"capture"` and `false`
- * to `"passive"` to preserve the old boolean behavior.
- */
-function legacyWheelMode(captureWheelInput: boolean | undefined): WheelMode {
-  if (captureWheelInput === undefined) {
-    return "chain";
-  }
-  return captureWheelInput ? "capture" : "passive";
-}
 
 /**
  * The media query for "the primary pointing device is coarse", i.e. a finger.
@@ -369,8 +348,7 @@ export class WebHostSceneRuntime {
     this.onSurfacePainted = options.onSurfacePainted;
     this.synchronizeAccessibilityFocus =
       options.synchronizeAccessibilityFocus ?? true;
-    this.wheelMode =
-      options.wheelMode ?? legacyWheelMode(options.captureWheelInput);
+    this.wheelMode = options.wheelMode ?? "chain";
     this.sceneFrame = options.sceneFrame ?? "fill";
     this.painter = new CanvasSurfacePainter({
       onImagePayloadMiss: (ids) => this.bridge?.requestImagePayloads?.(ids),
@@ -1264,7 +1242,7 @@ export class WebHostSceneRuntime {
       // In "chain" mode, capture only while a scrollable region under the
       // pointer can still move in this direction; otherwise let the wheel fall
       // through so the page (or parent iframe) scrolls — iframe-like behavior.
-      // "capture" mode always forwards while over the surface (legacy).
+      // "capture" mode always forwards while over the surface.
       if (
         this.wheelMode === "chain" &&
         !wheelTargetCanScroll(

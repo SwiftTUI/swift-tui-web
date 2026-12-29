@@ -2568,7 +2568,7 @@ test("runtime can run as a passive embed without stealing focus or wheel scroll"
         inputs.push(decoder.decode(chunk));
       },
       synchronizeAccessibilityFocus: false,
-      captureWheelInput: false,
+      wheelMode: "passive",
     });
 
     await runtime.mount();
@@ -2730,26 +2730,11 @@ test("capture mode always eats the wheel even without scroll regions", async () 
   }
 });
 
-test("legacy captureWheelInput:true maps to capture mode", async () => {
+test("passive mode leaves the wheel to the page even with headroom", async () => {
   const dom = installFakeDOM();
   try {
     const result = await wheelScenario({
-      captureWheelInput: true,
-      wheel: { clientX: 5, clientY: 5, deltaY: 27 },
-    });
-    expect(result.captured).toBe(true);
-    expect(result.wheelPrevented).toBe(true);
-    expect(result.overscrollBehavior).toBe("contain");
-  } finally {
-    dom.restore();
-  }
-});
-
-test("legacy captureWheelInput:false maps to passive mode", async () => {
-  const dom = installFakeDOM();
-  try {
-    const result = await wheelScenario({
-      captureWheelInput: false,
+      wheelMode: "passive",
       // A scrollable region is published, but passive never captures.
       scrollRegions: [
         { id: "list", rect: [0, 0, 4, 2], offset: [0, 0], content: [4, 10] },
@@ -2767,8 +2752,6 @@ test("legacy captureWheelInput:false maps to passive mode", async () => {
 test("default wheel mode is chain: captures over a scrollable region", async () => {
   const dom = installFakeDOM();
   try {
-    // Neither wheelMode nor captureWheelInput set — the runtime must default to
-    // "chain", so the wheel is captured while the region has headroom.
     const result = await wheelScenario({
       scrollRegions: [
         { id: "list", rect: [0, 0, 4, 2], offset: [0, 0], content: [4, 10] },
@@ -3000,7 +2983,7 @@ test("Canvas keeps Ctrl keys as terminal input and Command keys for the browser 
 // Wave-2 regression hunt, part CB (STUI-1165): neighbours of the STUI-1190
 // renderer-independent Ctrl/Command+wheel bypass. The coordination root's
 // wave-2 hunt evidence owns the case descriptions (w2cb005, w2cb006).
-test("w2cb005 Canvas leaves Ctrl/Command+wheel combinations and the legacy capture flag to the browser", async () => {
+test("w2cb005 Canvas leaves Ctrl/Command+wheel combinations to the browser", async () => {
   const dom = installFakeDOM();
   try {
     const cases = [
@@ -3020,12 +3003,8 @@ test("w2cb005 Canvas leaves Ctrl/Command+wheel combinations and the legacy captu
         { wheelMode: "capture" },
         { ctrlKey: true, deltaX: 20, deltaY: 0 },
       ],
-      ["legacy capture Ctrl", { captureWheelInput: true }, { ctrlKey: true }],
-      [
-        "legacy capture Command",
-        { captureWheelInput: true },
-        { metaKey: true },
-      ],
+      ["passive Ctrl", { wheelMode: "passive" }, { ctrlKey: true }],
+      ["passive Command", { wheelMode: "passive" }, { metaKey: true }],
     ] as const;
     const observed: string[] = [];
     for (const [label, mode, modifiers] of cases) {
@@ -4767,7 +4746,6 @@ async function waitForAvailableInput(
 // the caller.
 async function wheelScenario(options: {
   wheelMode?: WheelMode;
-  captureWheelInput?: boolean;
   scrollRegions?: Array<Record<string, unknown>>;
   wheel: {
     clientX: number;
@@ -4867,7 +4845,6 @@ function wheelRecordNumbers(
 
 async function mountWheelScene(options: {
   wheelMode?: WheelMode;
-  captureWheelInput?: boolean;
   scrollRegions?: Array<Record<string, unknown>>;
 }): Promise<{ runtime: WebHostSceneRuntime; inputs: string[] }> {
   const inputs: string[] = [];
@@ -4887,7 +4864,6 @@ async function mountWheelScene(options: {
     },
     synchronizeAccessibilityFocus: false,
     wheelMode: options.wheelMode,
-    captureWheelInput: options.captureWheelInput,
   });
 
   await runtime.mount();

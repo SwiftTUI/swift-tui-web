@@ -11,6 +11,13 @@ Additional release notes are available on
 
 ## [Unreleased]
 
+### Removed on the 1.0 development line
+
+- Starting in `1.0.0-dev.21`, replace `captureWheelInput: true` with
+  `wheelMode: "capture"` and `captureWheelInput: false` with
+  `wheelMode: "passive"`. The default remains `"chain"`. The 0.x line
+  retains the boolean option under the [compatibility policy](docs/COMPATIBILITY.md).
+
 ### Added
 
 - Canvas editors negotiate `editingInputV2` with WebSocket and WASI hosts.
