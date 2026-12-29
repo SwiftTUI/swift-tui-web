@@ -197,6 +197,8 @@ fit the grid.
 On both WebSocket and WASI scenes, Canvas draws faint text (`em & 4`) at
 half the usual foreground alpha. This applies to font glyphs, geometric
 glyphs and text decorations. The cell background keeps its own opacity.
+Canvas draws overline (`em & 32`) along the top of the text span in the
+foreground color, including over spaces and wide characters.
 Canvas deliberately ignores blink (`em & 8`) so text stays visible and
 the browser never introduces flashing on its own.
 

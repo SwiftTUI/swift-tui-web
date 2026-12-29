@@ -13,6 +13,46 @@ import {
 import type { SurfaceMetrics } from "./SurfaceRenderer.ts";
 import { normalizeWebHostTerminalStyle } from "./WebHostTerminalStyle.ts";
 
+test("overline covers the top of each text span, including wide glyphs and spaces", () => {
+  const context = new RecordingCanvasContext();
+  const painter = new CanvasSurfacePainter();
+  painter.attach(fakeCanvas(context), () => {});
+  const frame: HostWireFrame = {
+    version: 4,
+    width: 4,
+    height: 2,
+    styles: [{ fg: "#1accee", em: 32 }, { fg: "#123456", em: 32 | 4 }, null],
+    rows: [
+      [],
+      [
+        [0, " ", 1, 0],
+        [1, "界", 2, 1],
+        [3, "X", 1, 2],
+      ],
+    ],
+  };
+  try {
+    painter.paint(metrics, frame);
+    expect(context.fills.slice(1)).toEqual([
+      [0, 18, 8, 1],
+      [8, 18, 16, 1],
+    ]);
+    expect(context.fillColors.slice(1)).toEqual(["#1accee", "#123456"]);
+    expect(context.fillOpacities.slice(1)).toEqual([1, 0.5]);
+    painter.paint(metrics, frame, {
+      textRows: [[1, [[0, 1]]]],
+      requiresFullTextRepaint: false,
+      requiresFullGraphicsReplay: false,
+    });
+    expect(context.fills.slice(-2)).toEqual([
+      [0, 18, 8, 18],
+      [0, 18, 8, 1],
+    ]);
+  } finally {
+    painter.dispose();
+  }
+});
+
 test("faint halves the ink alpha on full and partial paints while blink stays steady", () => {
   const context = new RecordingCanvasContext();
   const painter = new CanvasSurfacePainter();
@@ -606,12 +646,14 @@ class RecordingCanvasContext {
   readonly drawnImageOpacities: number[] = [];
   readonly textOpacities: number[] = [];
   readonly fillOpacities: number[] = [];
+  readonly fills: number[][] = [];
   readonly textColors: (string | CanvasGradient | CanvasPattern)[] = [];
   readonly fillColors: (string | CanvasGradient | CanvasPattern)[] = [];
 
   setTransform(): void {}
   clearRect(): void {}
-  fillRect(): void {
+  fillRect(...bounds: number[]): void {
+    this.fills.push(bounds);
     this.fillColors.push(this.fillStyle);
     this.fillOpacities.push(this.globalAlpha);
   }

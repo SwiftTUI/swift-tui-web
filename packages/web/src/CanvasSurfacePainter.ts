@@ -695,7 +695,12 @@ export class CanvasSurfacePainter {
       context.fillRect(rectX, rectY, width, height);
     }
 
-    if (text !== " " || style?.underline || style?.strikethrough) {
+    if (
+      text !== " " ||
+      style?.underline ||
+      style?.strikethrough ||
+      emphasis & 32
+    ) {
       // A cell's declared span owns its ink on every paint. Font overhang
       // (notably italic glyphs) must not escape only on full paints, because
       // later damage for that cell cannot erase ink outside its span.
@@ -734,6 +739,18 @@ export class CanvasSurfacePainter {
                 2,
             );
           }
+        }
+        // Overline is a single solid rule in the effective foreground,
+        // including spaces and the full span of wide characters.
+        if (emphasis & 32) {
+          context.fillStyle = foreground;
+          const scale = metrics.pixelScale ?? 1;
+          context.fillRect(
+            rectX,
+            rectY,
+            width,
+            Math.max(1, Math.round(scale)) / scale,
+          );
         }
         this.drawTextLine(
           context,
