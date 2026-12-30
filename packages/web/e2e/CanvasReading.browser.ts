@@ -171,11 +171,13 @@ for (const fontSize of [16, 32]) {
       .toBe(true);
     await button.press("Enter");
     await page.mouse.wheel(0, 480);
+    // A wrapped count can follow a whole-cell or fractional scroll thumb
+    // at the right edge. Only allow that painted cell at the line break.
     await expect
       .poll(() =>
         page.evaluate(() => window.__compiledWasm.paintedText("reading")),
       )
-      .toMatch(/Continued[\s▐]*1/);
+      .toMatch(/\bContinued(?: +| *[▐▁▂▃▄▅▆▇█]?\n *)1\b/);
     expect(
       await page.evaluate(
         () => document.getElementById("wasm-mount")!.scrollWidth,
