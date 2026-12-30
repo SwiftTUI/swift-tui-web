@@ -5,7 +5,7 @@ let package = Package(
   name: "BrowserApp",
   platforms: [.macOS(.v15)],
   dependencies: [
-    .package(url: "https://github.com/SwiftTUI/swift-tui-core.git", exact: "1.0.0-alpha.9")
+    .package(url: "https://github.com/SwiftTUI/swift-tui-core.git", exact: "1.0.0-alpha.10")
   ],
   targets: [
     .executableTarget(
