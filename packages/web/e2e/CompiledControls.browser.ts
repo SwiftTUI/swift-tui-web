@@ -338,16 +338,20 @@ test("native sequential text input survives asynchronous Swift acknowledgements"
   const value = "Café Ångström abcdefghijklmnopqrstuvwxyz";
   await field.pressSequentially(value);
   await expect(field).toHaveValue(value);
+  // Swift acknowledges one edit at a time. The bridge's 10-second watchdog
+  // covers each edit, while this assertion waits for the entire sequence.
   await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          window.__compiledWasm
-            .snapshot()
-            .frames.accessibility?.accessibilityTree?.find(
-              (node) => node.label === "Name",
-            )?.value,
-      ),
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            window.__compiledWasm
+              .snapshot()
+              .frames.accessibility?.accessibilityTree?.find(
+                (node) => node.label === "Name",
+              )?.value,
+        ),
+      { timeout: 30_000 },
     )
     .toEqual({ type: "text", value });
   await field.press("Shift+Tab");
