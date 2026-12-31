@@ -283,8 +283,16 @@ test("compiled producer cancels a real drag without completion and accepts the n
       window.__compiledWasm.snapshot();
     const grid = geometry[0];
     const latest = geometryTimings.at(-1);
+    // The editor slot changes layout before ResizeObserver sends the next
+    // request. Match the live terminal box as well as the last painted frame.
+    const box = document
+      .querySelector(".webhost-scene__terminal")
+      ?.getBoundingClientRect();
     return (
       grid &&
+      box &&
+      Math.abs(box.top - grid.content.top) < 1 &&
+      Math.abs(box.height - grid.content.height) < 1 &&
       !grid.projected &&
       latest?.painted !== undefined &&
       latest.revision === grid.revision &&
